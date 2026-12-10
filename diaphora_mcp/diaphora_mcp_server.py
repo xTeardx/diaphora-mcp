@@ -37,7 +37,8 @@ _AGENT_INSTRUCTIONS = (
     "- Old binary is always primary (idb1/db1); new binary is secondary (idb2/db2).\n"
     "- Never pass .i64/.idb to results or export-query tools; use .diaphora for results and .diaphora.sqlite for export DBs.\n"
     "- Always pass match_results_path for rebased binaries; never assume equal addresses are the same function.\n"
-    "- Keep include_full_code=False by default and follow next_offset/max_chars to preserve context."
+    "- Keep include_full_code=False by default and follow next_offset/max_chars to preserve context.\n"
+    "- A high ratio does not prove identical behavior, and an unmatched function does not prove deletion/addition; verify actual code diffs."
 )
 
 mcp = FastMCP("Diaphora", instructions=_AGENT_INSTRUCTIONS)
