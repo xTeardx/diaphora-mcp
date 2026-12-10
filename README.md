@@ -2,16 +2,20 @@
 
 # Diaphora MCP
 
-Compare two IDA-analyzed binaries from your AI assistant. Diaphora MCP exports the saved IDA databases, runs [Diaphora](https://github.com/joxeankoret/diaphora), and lets the AI inspect corresponding functions and their call graphs.
+[![CI](https://github.com/xTeardx/diaphora-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/xTeardx/diaphora-mcp/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-The default interface has **10 tools** focused on comparison. Diaphora supplies matches; the AI reads the actual code and explains the changes.
+Compare two IDA-analyzed binaries from your AI assistant — built for **patch diffing, 1-day/CVE analysis, and cross-version rebased binary diffing**. Diaphora MCP exports saved IDA databases, runs [Diaphora](https://github.com/joxeankoret/diaphora), and gives your AI assistant one-call triage, unified code diffs, call-graph deltas, and Markdown reports.
 
-[Quick start](#quick-start) · [Examples](#examples) · [Tools](#tools) · [Troubleshooting](#troubleshooting)
+The default interface exposes **13 focused tools** (`check_environment`, `triage_patch`, `export_markdown_report`, `compare_functions`, `get_changed_callgraph`, and more) — complementing single-binary tools like `ida-pro-mcp` with cross-version diffing.
+
+[Quick start](#quick-start) · [Patch-diff workflow](#patch-diff-workflow) · [Examples](#examples) · [Tools](docs/TOOLS.md) · [Troubleshooting](#troubleshooting)
 
 ```text
-old.i64 + new.i64 → headless export → SQLite exports + diff results
-                                       ↓
-                            summary → matched code → call graph
+old.i64 + new.i64 ─▶ headless export ─▶ SQLite exports + .diaphora results
+                                                │
+                       triage_patch / unified diffs / call graph / Markdown report
 ```
 
 ## Requirements
@@ -25,7 +29,7 @@ IDA and Diaphora are installed separately. Diff-schema validation currently targ
 
 ## Quick start
 
-### 1. Install and create an output directory
+### 1. Install, verify your environment, and generate MCP config
 
 ```powershell
 git clone https://github.com/xTeardx/diaphora-mcp.git
@@ -33,11 +37,17 @@ cd diaphora-mcp
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 New-Item -ItemType Directory -Force C:\diaphora-outputs | Out-Null
+
+# Verify IDA Pro, Diaphora, and output directory readiness:
+.\.venv\Scripts\diaphora-mcp.exe doctor
+
+# Generate a ready-to-paste MCP client config:
+.\.venv\Scripts\diaphora-mcp.exe config --output-root C:\diaphora-outputs
 ```
 
 ### 2. Connect the MCP server
 
-Add this entry to your client's MCP configuration. Replace the repository, IDA and Diaphora paths with your installation paths. Use the Python executable from the environment where you installed this project.
+Paste the generated JSON into your client's MCP configuration (Claude Code, Codex, Cursor, etc.), or use the template below:
 
 ```json
 {
@@ -55,7 +65,15 @@ Add this entry to your client's MCP configuration. Replace the repository, IDA a
 }
 ```
 
-The client launches the server over stdio; there is no separate web service to start. Restart the MCP server after changing its code or environment. A successful connection exposes the 10 tools listed below.
+The client launches the server over stdio; there is no separate web service to start. Restart the MCP server after changing its code or environment. A successful connection exposes the **13 core tools** (`check_environment`, `triage_patch`, `export_markdown_report`, etc.).
+
+## Patch-diff workflow
+
+1. **`check_environment`** — confirm `idat`, `DIAPHORA_DIR`, Python, and `DIAPHORA_OUTPUT_ROOT` are ready.
+2. **`batch_export_and_diff`** — export `old.i64` + `new.i64` headlessly and produce `.diaphora` results.
+3. **`triage_patch`** — in a single call, inspect changed functions (`ratio < 1.0`) with instruction/complexity deltas and bounded unified pseudocode/assembly diffs.
+4. **`compare_functions` / `get_changed_callgraph`** — drill down into specific functions with built-in unified diffs and rebased address mapping (`match_results_path`).
+5. **`export_markdown_report`** — generate a clean Markdown report of the patch diff.
 
 ### 3. Ask your assistant to compare the files
 

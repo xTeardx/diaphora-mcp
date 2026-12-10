@@ -7,8 +7,10 @@ import sys
 
 
 CORE_TOOLS = {
+    "check_environment",
     "export_idb_to_diaphora", "batch_export_and_diff", "diff_diaphora_dbs",
-    "get_diff_results", "get_diff_summary", "get_export_info",
+    "get_diff_results", "get_diff_summary", "triage_patch",
+    "export_markdown_report", "get_export_info",
     "search_export_db", "get_function_pseudocode", "compare_functions",
     "get_changed_callgraph",
 }
@@ -31,7 +33,7 @@ def test_default_tools_are_focused_on_comparison():
 def test_legacy_tools_are_explicitly_opt_in():
     tools = registered_tools("1")
     assert CORE_TOOLS < tools
-    assert len(tools) == 21
+    assert len(tools) == 24
     assert "performance_report" in tools
 
 

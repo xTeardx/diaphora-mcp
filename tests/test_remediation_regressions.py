@@ -400,6 +400,6 @@ def test_documented_tool_count_matches_registry():
 
     registered = diaphora_mcp.mcp._tool_manager._tools
     from diaphora_mcp.diaphora_mcp_server import LEGACY_TOOLS_ENABLED
-    assert len(registered) == (21 if LEGACY_TOOLS_ENABLED else 10)
+    assert len(registered) == (24 if LEGACY_TOOLS_ENABLED else 13)
     assert "compare_functions" in registered
     assert ("performance_report" in registered) == LEGACY_TOOLS_ENABLED

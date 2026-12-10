@@ -30,6 +30,9 @@ from .core.graph import compare_call_path as _compare_call_path
 from .core.graph import find_patch_root as _find_patch_root
 from .core.metadata import transfer_metadata as _transfer_metadata
 from .core.performance import performance_report as _performance_report
+from .core.doctor import check_environment as _check_environment
+from .core.triage import triage_patch as _triage_patch
+from .core.triage import export_markdown_report as _export_markdown_report
 
 # ---------------------------------------------------------------------------
 # MCP server
@@ -37,8 +40,10 @@ from .core.performance import performance_report as _performance_report
 mcp = FastMCP("Diaphora")
 
 CORE_TOOLS = frozenset({
+    "check_environment",
     "export_idb_to_diaphora", "batch_export_and_diff", "diff_diaphora_dbs",
-    "get_diff_results", "get_diff_summary", "search_export_db",
+    "get_diff_results", "get_diff_summary", "triage_patch",
+    "export_markdown_report", "search_export_db",
     "get_function_pseudocode", "get_export_info", "compare_functions",
     "get_changed_callgraph",
 })
@@ -174,6 +179,21 @@ _tool(
 _tool(
     description="Return aggregated performance report: memory, cache state, and connection stats."
 )(_performance_report)
+
+# ---------------------------------------------------------------------------
+# Tools — Diagnostics, Triage & Reporting
+# ---------------------------------------------------------------------------
+_tool(
+    description="Check whether IDA Pro (idat), Diaphora, Python, and DIAPHORA_OUTPUT_ROOT are configured and ready for headless diffing."
+)(_check_environment)
+
+_tool(
+    description="One-call patch triage over a .diaphora results file: returns changed functions sorted by lowest ratio with measured instruction/complexity deltas and bounded unified code diffs."
+)(_triage_patch)
+
+_tool(
+    description="Generate a shareable Markdown patch-diff report from a .diaphora results file (returned inline or written safely inside DIAPHORA_OUTPUT_ROOT)."
+)(_export_markdown_report)
 
 # ---------------------------------------------------------------------------
 # Entry point
