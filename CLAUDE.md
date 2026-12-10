@@ -50,4 +50,4 @@ git diff --check
 
 For behavior changes, add a regression test first. Preserve the explicit export-mode contract, output-root validation, schema validation, cancellation, and old/new mapping behavior. Do not modify an upstream `ida_mcp.py` manually.
 
-For the full agent workflow and repository rules, follow [AGENTS.md](AGENTS.md). For GUI/headless setup, follow [GUI_INSTRUCTIONS.md](GUI_INSTRUCTIONS.md).
+For the full agent workflow and repository rules, follow [AGENTS.md](AGENTS.md).

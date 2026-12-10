@@ -59,7 +59,7 @@ Paste the generated JSON into your MCP client config and restart the client.
 
 - [Agent install & protocol (`llms.txt`)](llms.txt)
 - [Tool reference](docs/TOOLS.md) · [Configuration](docs/CONFIGURATION.md) · [Workflows](docs/WORKFLOWS.md) · [Limitations](docs/LIMITATIONS.md)
-- [GUI setup](GUI_INSTRUCTIONS.md) · [Agent rules](AGENTS.md) · [Security](SECURITY.md)
+- [Agent rules](AGENTS.md) · [Security](SECURITY.md)
 
 ## Development
 

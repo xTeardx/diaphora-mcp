@@ -59,7 +59,7 @@ python -m venv .venv
 
 - [Инструкция для AI-агентов (`llms.txt`)](llms.txt)
 - [Справочник инструментов](docs/TOOLS.md) · [Конфигурация](docs/CONFIGURATION.md) · [Сценарии](docs/WORKFLOWS.md) · [Ограничения](docs/LIMITATIONS.md)
-- [Настройка GUI](GUI_INSTRUCTIONS.ru.md) · [Правила для агентов](AGENTS.md) · [Безопасность](SECURITY.md)
+- [Правила для агентов](AGENTS.md) · [Безопасность](SECURITY.md)
 
 ## Разработка
 
