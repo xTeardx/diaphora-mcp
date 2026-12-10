@@ -74,17 +74,17 @@ def _make_pair(tmp_path: Path):
     conn.executescript(
         """
         CREATE TABLE config (main_db TEXT, diff_db TEXT);
-        CREATE TABLE results (address TEXT, name TEXT, address2 TEXT, name2 TEXT, ratio REAL, type TEXT);
+        CREATE TABLE results (address TEXT, name TEXT, address2 TEXT, name2 TEXT, ratio REAL, type TEXT, description TEXT);
         CREATE TABLE unmatched (address TEXT, name TEXT, type TEXT);
         """
     )
     conn.execute("INSERT INTO config VALUES (?, ?)", (str(old_db), str(new_db)))
     conn.executemany(
-        "INSERT INTO results VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO results VALUES (?, ?, ?, ?, ?, ?, ?)",
         [
-            ("401000", "parse_packet", "501000", "parse_packet", 0.65, "partial"),
-            ("402000", "helper_asm", "502000", "helper_asm", 0.80, "partial"),
-            ("403000", "unchanged_fn", "503000", "unchanged_fn", 1.00, "best"),
+            ("401000", "parse_packet", "501000", "parse_packet", 0.65, "partial", "Partial pseudo-code"),
+            ("402000", "helper_asm", "502000", "helper_asm", 0.80, "partial", "Same rare MD-index"),
+            ("403000", "unchanged_fn", "503000", "unchanged_fn", 1.00, "best", "Equal pseudo-code"),
         ],
     )
     conn.execute("INSERT INTO unmatched VALUES ('404000', 'legacy_drop', 'primary')")
@@ -163,6 +163,7 @@ def test_triage_patch_returns_changed_functions_with_deltas_and_diffs(tmp_path):
 
     first = report["items"][0]
     assert first["name_old"] == "parse_packet"
+    assert first["description"] == "Partial pseudo-code"
     assert first["instructions_delta"] == 12
     assert first["complexity_delta"] == 2
     assert first["prototype_changed"] is True
@@ -196,6 +197,7 @@ def test_export_markdown_report_inline_and_safe_file_write(tmp_path, monkeypatch
     assert inline["ok"] is True
     assert "# Diaphora Patch Diff Report" in inline["markdown"]
     assert "parse_packet" in inline["markdown"]
+    assert "Partial pseudo-code" in inline["markdown"]
     assert "```diff" in inline["markdown"]
 
     out_md = tmp_path / "patch_report.md"
@@ -227,6 +229,7 @@ def test_compare_functions_includes_unified_diff_and_compact_mode(tmp_path):
             match_results_path=str(results),
         )
     )
+    assert full["identity"]["description"] == "Partial pseudo-code"
     assert full["function_old"]["code_omitted"] is False
     assert "buf[0]" in full["function_old"]["pseudocode"]
     assert full["diff"]["pseudocode"]["added_lines"] >= 1

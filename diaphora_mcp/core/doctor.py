@@ -188,7 +188,6 @@ def inspect_environment(*, probe_gui: bool = True) -> dict[str, Any]:
     return {
         "status": "ready" if ready else "not_ready",
         "ready_for_headless": ready,
-        "legacy_tools_enabled": os.environ.get("DIAPHORA_ENABLE_LEGACY_TOOLS") == "1",
         "checks": checks,
         "gui_bridges": gui,
         "fixes": fixes,

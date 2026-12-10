@@ -929,8 +929,8 @@ async def batch_export_and_diff(
     When `None` (default), auto-detects based on .i64/.idb file size (>100 MB).
 
     The intermediate .sqlite export databases are kept by default (cleanup=False)
-    because downstream tools — explain_similarity, rank_changes,
-    detect_behavior_change, compare_functions, search_export_db, etc. — all
+    because downstream tools — triage_patch, export_markdown_report,
+    compare_functions, search_export_db, etc. — all
     require them to do per-function analysis. Set cleanup=True only if you
     are sure you won't need any per-function drill-down after this call.
     """

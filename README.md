@@ -247,17 +247,8 @@ Exact signatures are discoverable through MCP `tools/list`. See [Tool reference]
 | `DIAPHORA_DIR` | Directory containing the Diaphora scripts |
 | `DIAPHORA_OUTPUT_ROOT` | Existing allowed root for new exports and diff results |
 | `DIAPHORA_PYTHON` | Optional diff interpreter; defaults to the MCP server's interpreter |
-| `DIAPHORA_ENABLE_LEGACY_TOOLS` | Exactly `1` enables the previous 21-tool interface |
 
-Legacy matching, feature scores, security triage, reports, metadata and diagnostics remain opt-in. To enable them, add the following entry to the configuration's `env` object and restart:
-
-```json
-{
-  "DIAPHORA_ENABLE_LEGACY_TOOLS": "1"
-}
-```
-
-These tools use heuristics; their scores do not prove semantic equivalence, security fixes or causation. [Configuration](docs/CONFIGURATION.md) · [GUI setup](GUI_INSTRUCTIONS.md).
+[Configuration](docs/CONFIGURATION.md) · [GUI setup](GUI_INSTRUCTIONS.md).
 
 ## Troubleshooting
 

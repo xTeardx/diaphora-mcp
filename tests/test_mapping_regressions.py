@@ -4,7 +4,6 @@ import json
 from diaphora_mcp.core.mapping import FunctionMapping
 from diaphora_mcp.core.analysis import compare_functions
 from diaphora_mcp.core.graph import get_changed_callgraph
-from diaphora_mcp.core.metadata import transfer_metadata
 
 
 def _make_function_db(path, address, child_address):
@@ -166,59 +165,3 @@ def test_changed_callgraph_uses_mapped_function_address(tmp_path):
 
     assert report["function_name_new"] == "root"
     assert report["address_new"] == "501000"
-
-
-def test_compare_call_path_translates_old_nodes_before_comparison(tmp_path):
-    from diaphora_mcp.core.graph import compare_call_path
-
-    old_db = tmp_path / "old.sqlite"
-    new_db = tmp_path / "new.sqlite"
-    results = tmp_path / "diff.diaphora"
-    _make_function_db(old_db, "401000", "401010")
-    _make_function_db(new_db, "501000", "501010")
-    _make_results(results, old_db, new_db)
-
-    report = json.loads(
-        compare_call_path(
-            str(old_db),
-            str(new_db),
-            address="401000",
-            depth=2,
-            match_results_path=str(results),
-        )
-    )
-
-    assert report["function_address_new"] == "501000"
-    assert report["added_nodes"] == 0
-    assert report["removed_nodes"] == 0
-
-
-def test_metadata_transfer_maps_decimal_source_to_rebased_decimal_target(tmp_path):
-    old_db = tmp_path / "old.sqlite"
-    new_db = tmp_path / "new.sqlite"
-    results = tmp_path / "diff.diaphora"
-    _make_function_db(old_db, "4198400", "4198416")
-    _make_function_db(new_db, "5246976", "5246992")
-    _make_results(
-        results,
-        old_db,
-        new_db,
-        rows=[
-            ("00401000", "root", "00501000", "root"),
-            ("00401010", "child", "00501010", "child"),
-        ],
-    )
-
-    report = json.loads(
-        transfer_metadata(
-            str(old_db),
-            str(new_db),
-            transfer_comments=False,
-            transfer_prototypes=False,
-            transfer_types=False,
-            match_results_path=str(results),
-        )
-    )
-
-    root_item = next(i for i in report["items"] if i["source_address"] == "4198400")
-    assert root_item["target_address"] == "501000"

@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.0.0 — 2026-12-10
+
+- **Breaking:** Removed all 11 fabricated/unverified legacy heuristic tools (`find_function_match`, `explain_similarity`, `detect_behavior_change`, `compare_call_path`, `find_patch_root`, `rank_changes`, `summarize_patch`, `analyze_diff_results`, `detect_security_patches`, `transfer_metadata`, `performance_report`) and the `DIAPHORA_ENABLE_LEGACY_TOOLS` toggle. The server now exposes only the 13 factual, Diaphora-backed core tools.
+- Surfaced Diaphora's own matching heuristic provenance (`description` column) in `mapping.py` (`resolve_pair`), `triage_patch`, and `export_markdown_report`.
+
 ## v1.2.0 — 2026-12-10
 
 - Added `check_environment` core MCP tool and `diaphora-mcp` CLI (`serve`, `doctor`, `config`, `--version`) to verify IDA/Diaphora/Python readiness and generate ready-to-paste MCP client configs.

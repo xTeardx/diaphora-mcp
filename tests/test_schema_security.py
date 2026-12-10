@@ -1,8 +1,7 @@
-import json
 import sqlite3
 import pytest
 from diaphora_mcp.utils.sqlite import check_db, check_db_for_diff
-from diaphora_mcp.core import security
+
 
 def test_basic_export_is_not_diff_ready(tmp_path):
     path=str(tmp_path / "weak.sqlite")
@@ -10,18 +9,6 @@ def test_basic_export_is_not_diff_ready(tmp_path):
         c.executescript("CREATE TABLE functions(address TEXT); INSERT INTO functions VALUES('1'); CREATE TABLE program(callgraph_primes TEXT); INSERT INTO program VALUES('2');")
     assert check_db(path) is None
     assert check_db_for_diff(path) is not None
-
-@pytest.mark.parametrize("old,new,removed", [("return 0;", "memcpy(a,b,n);",False),("memcpy(a,b,n);","return 0;",True),("memcpy(a,b,n);","memcpy(a,b,m);",False),("return 0;","memcpy_s(a,b,n);",False)])
-def test_unsafe_removal_requires_removed_call(tmp_path,monkeypatch,old,new,removed):
-    path=tmp_path / "results.diaphora"
-    path.touch()
-    monkeypatch.setattr(security,"check_results_db",lambda _:None)
-    monkeypatch.setattr(security,"get_underlying_db_paths",lambda _:("old","new"))
-    monkeypatch.setattr(security,"read_adaptive_table",lambda *a,**kw:[dict(address="1",address2="2",ratio=0.8,type="partial")])
-    monkeypatch.setattr(security,"get_funcs_batch",lambda db,addrs,**kw:{("1" if db=="old" else "2"):dict(pseudocode=old if db=="old" else new)})
-    report=json.loads(security.detect_security_patches(str(path)))
-    indicators=[i for p in report["security_patches"] for i in p["indicators"]]
-    assert ("unsafe_func_removed" in indicators) == removed
 
 
 def official_export(tmp_path):
