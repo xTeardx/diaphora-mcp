@@ -26,7 +26,13 @@ def canonical_address(address: str, *, decimal_database: bool = False) -> str:
         # The database schema removes the hex/decimal ambiguity, so do not
         # apply norm_addr's high-address heuristic here.
         return format(int(value), "x")
-    return format(int(value.removeprefix("0x"), 16), "x")
+    try:
+        numeric = int(value.removeprefix("0x"), 16)
+    except ValueError:
+        return ""
+    if numeric < 0:
+        return ""
+    return format(numeric, "x")
 
 
 @dataclass(frozen=True)
@@ -175,13 +181,16 @@ def _database_uses_decimal_addresses(path: str) -> bool:
 def lookup_function(db_path, address="", name=""):
     """Resolve a selector only when it selects exactly one function."""
     conn = get_connection(db_path)
-    conn.row_factory = sqlite3.Row
+    cur = conn.cursor()
+    cur.row_factory = sqlite3.Row
     if address:
         addresses = get_query_addresses(conn, address)
+        if not addresses:
+            return None
         placeholders = ",".join("?" for _ in addresses)
-        rows = conn.execute(f"SELECT * FROM functions WHERE address IN ({placeholders}) LIMIT 2", addresses).fetchall()
+        rows = cur.execute(f"SELECT * FROM functions WHERE address IN ({placeholders}) LIMIT 2", addresses).fetchall()
     elif name:
-        rows = conn.execute("SELECT * FROM functions WHERE name = ? LIMIT 2", (name,)).fetchall()
+        rows = cur.execute("SELECT * FROM functions WHERE name = ? LIMIT 2", (name,)).fetchall()
     else:
         return None
     return dict(rows[0]) if len(rows) == 1 else None

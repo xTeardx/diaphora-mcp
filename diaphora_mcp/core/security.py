@@ -15,6 +15,14 @@ from ..utils.connection import get_connection
 from ..utils.format import dumps, err_json
 
 
+_TOKEN_RE = re.compile(r"[a-z_][a-z0-9_]*")
+_KEYWORD_TO_CATEGORY: dict[str, str] = {
+    kw: cat_name
+    for cat_name, cat_kws in SECURITY_KEYWORD_CATEGORIES.items()
+    for kw in cat_kws
+}
+
+
 # ---------------------------------------------------------------------------
 # Keyword matching
 # ---------------------------------------------------------------------------
@@ -27,8 +35,8 @@ def match_security_keywords(name: str, pseudo: str, assembly: str) -> dict:
     pseudo_lower = pseudo.lower() if pseudo else ""
     assembly_lower = assembly.lower() if assembly else ""
     haystack = f"{name_lower} {pseudo_lower} {assembly_lower}"
-    tokens = re.findall(r"[a-z_][a-z0-9_]*", haystack)
-    identifiers = [part for token in tokens for part in token.split("_") if part]
+    tokens = set(_TOKEN_RE.findall(haystack))
+    identifiers = {part for token in tokens for part in token.split("_") if part}
 
     matched_keywords = []
     categories = set()
@@ -37,21 +45,17 @@ def match_security_keywords(name: str, pseudo: str, assembly: str) -> dict:
         # Match whole identifiers or intentional identifier prefixes. This
         # avoids treating ``author`` as an ``auth`` hit while retaining useful
         # matches such as ``authenticate`` for the ``auth`` keyword.
-        prefix_hit = any(
+        hit = kw in identifiers or (
             len(kw) >= 4
-            and token.startswith(kw)
-            and not (kw == "auth" and token.startswith("author"))
-            for token in tokens
+            and any(
+                token.startswith(kw)
+                and not (kw == "auth" and token.startswith("author"))
+                for token in tokens
+            )
         )
-        hit = kw in identifiers or prefix_hit
         if hit:
             matched_keywords.append(kw)
-            for cat_name, cat_kws in SECURITY_KEYWORD_CATEGORIES.items():
-                if kw in cat_kws:
-                    categories.add(cat_name)
-                    break
-            else:
-                categories.add("other")
+            categories.add(_KEYWORD_TO_CATEGORY.get(kw, "other"))
 
     return {
         "matched": len(matched_keywords) > 0,

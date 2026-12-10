@@ -65,6 +65,7 @@ def rank_changes(
 
     conn = get_connection(results_path)
     cur = conn.cursor()
+    cur.row_factory = sqlite3.Row
     cur.execute("SELECT * FROM config")
     config_info = dict(cur.fetchone() or {})
 

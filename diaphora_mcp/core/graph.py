@@ -7,6 +7,7 @@ and root-cause detection via dependency-chain analysis.
 
 import os
 import sqlite3
+import sys
 
 from ..utils.sqlite import check_db, check_results_db, get_func, get_callgraph, resolve_func_names, get_underlying_db_paths, norm_addr, read_adaptive_table, _RESULTS_COLUMN_MAP, _UNMATCHED_COLUMN_MAP, _detect_decimal
 from ..utils.connection import get_connection, get_cache_manager
@@ -305,7 +306,7 @@ def find_patch_root(
                 "is_root_candidate": root_score >= 30 and pct > 0.3 and len(callee_addrs) >= 3,
             })
     except Exception as e:
-        print(f"Error in optimized find_patch_root: {e}")
+        print(f"Error in optimized find_patch_root: {e}", file=sys.stderr)
         pass
 
     candidates.sort(key=lambda x: -x["root_score"])
