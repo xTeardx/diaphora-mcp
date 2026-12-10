@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.0.1 — 2026-12-10
+
+- Added built-in MCP server `instructions` to `FastMCP("Diaphora", instructions=...)` so connected AI agents receive the optimal diffing workflow and data rules at handshake.
+- Added `llms.txt` at repository root for autonomous AI-agent installation, `diaphora-mcp doctor`/`config` setup, and tool usage.
+- Streamlined `README.md` and `README.ru.md` with a one-line AI-agent install prompt and concise reference layout.
+
 ## v3.0.0 — 2026-12-10
 
 - **Breaking (LLM-First Optimization):**

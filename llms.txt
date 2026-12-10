@@ -1,0 +1,72 @@
+# Diaphora MCP — Agent Installation & Usage Guide (llms.txt)
+
+> LLM-first MCP server for automated binary diffing via IDA Pro + Diaphora.
+> All tool responses are compact single-line JSON (`separators=(",",":")`) with token-budget guards.
+
+## 1. Autonomous Installation (For AI Agents)
+
+Run these commands in the target environment (Windows PowerShell shown; adapt `.venv/bin/python` on Linux/macOS):
+
+```powershell
+git clone https://github.com/xTeardx/diaphora-mcp.git
+cd diaphora-mcp
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+New-Item -ItemType Directory -Force C:\diaphora-outputs | Out-Null
+.\.venv\Scripts\diaphora-mcp.exe doctor --json --no-gui-probe
+```
+
+Check the `doctor --json` output:
+- If `"status": "ready"`, proceed to step 2.
+- If `"status": "not_ready"`, read `"fixes"` and locate `idat.exe` / `idat64` (`IDAT_PATH`) and `diaphora.py` (`DIAPHORA_DIR`) on disk, then re-run `doctor --json` with those environment variables set.
+
+## 2. Generate & Register MCP Config
+
+Run:
+
+```powershell
+.\.venv\Scripts\diaphora-mcp.exe config --client generic --output-root C:\diaphora-outputs
+```
+
+Supported `--client` values: `generic`, `claude`, `cursor`, `codex`.
+Register the printed JSON in the user's MCP client configuration (e.g. `.mcp.json`, `claude_desktop_config.json`, `~/.cursor/mcp.json`, or `~/.codex/config.toml`), then restart the MCP client/server.
+
+## 3. Optimal LLM Diffing Protocol
+
+1. `check_environment()` — confirm readiness.
+2. `batch_export_and_diff(idb1_path=OLD_IDB, idb2_path=NEW_IDB, output_dir=FRESH_RUN_DIR, cleanup=False)`
+   - Always keep `OLD` as `idb1_path` and `NEW` as `idb2_path`.
+   - Use `use_decompiler=False` for a fast first pass, or `use_decompiler=True` when Hex-Rays pseudocode diffs are needed.
+   - Always use a fresh `output_dir` under `DIAPHORA_OUTPUT_ROOT`; existing targets are never overwritten.
+3. `triage_patch(results_path, limit=25, offset=0, sort_by="ratio", max_chars=24000)`
+   - Follow `next_offset` to paginate. Use `sort_by="delta_instructions"` or `"delta_complexity"` to surface largest rewrites.
+   - Read `description` for Diaphora's real matching heuristic name.
+4. `inspect_changed_function(results_path, address=..., include_full_code=False)`
+   - One-call deep dive from `results_path` alone: returns Diaphora match provenance, deltas, `constants_delta`, unified code diff, and mapped `callgraph` deltas.
+5. `compare_functions_batch(db1_path, db2_path, addresses=[...], match_results_path=results_path)`
+   - Compare up to 25 functions in a single batched SQL call with `max_chars=32000` budget guard.
+
+## 4. Hard Data Rules
+
+- Never pass `.i64`/`.idb` to results or export-DB query tools.
+- Use `.diaphora` for `triage_patch`, `inspect_changed_function`, `get_diff_summary`, `get_diff_results`.
+- Use `.diaphora.sqlite` for `compare_functions_batch`, `compare_functions`, `get_changed_callgraph`, `search_export_db`, `get_function_pseudocode`, `get_export_info`.
+- Always pass `match_results_path` when comparing rebased binaries. Never infer identity from equal addresses alone.
+- Keep `include_full_code=False` unless full function bodies are explicitly needed.
+
+## 5. Available Tools (14)
+
+- `check_environment`
+- `export_idb_to_diaphora`
+- `batch_export_and_diff`
+- `diff_diaphora_dbs`
+- `get_diff_summary`
+- `get_diff_results`
+- `triage_patch`
+- `inspect_changed_function`
+- `compare_functions_batch`
+- `compare_functions`
+- `get_changed_callgraph`
+- `get_export_info`
+- `search_export_db`
+- `get_function_pseudocode`

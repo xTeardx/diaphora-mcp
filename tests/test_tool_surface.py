@@ -32,3 +32,14 @@ def test_default_tools_are_focused_on_comparison():
 
 def test_legacy_toggle_no_longer_registers_removed_heuristic_tools():
     assert registered_tools("1") == CORE_TOOLS
+
+
+def test_mcp_server_exposes_agent_instructions():
+    from pathlib import Path
+    import diaphora_mcp
+
+    instructions = diaphora_mcp.mcp.instructions or ""
+    assert "triage_patch" in instructions
+    assert "inspect_changed_function" in instructions
+    assert "match_results_path" in instructions
+    assert (Path(__file__).resolve().parents[1] / "llms.txt").is_file()
