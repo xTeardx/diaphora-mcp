@@ -12,6 +12,7 @@ from ..utils.sqlite import check_db, get_func, get_funcs_batch, get_callgraph, r
 from ..utils.connection import get_connection
 from ..utils.format import pseudocode_simple_diff, func_features, dumps, err_json
 from .mapping import FunctionMapping, resolve_pair, compare_neighbors
+from .triage import build_code_diff
 
 
 # ---------------------------------------------------------------------------
@@ -188,6 +189,9 @@ def compare_functions(
     address2: str = "",
     name2: str = "",
     match_results_path: str = "",
+    include_diff: bool = True,
+    max_diff_lines: int = 120,
+    include_full_code: bool = True,
 ) -> str:
     """Retrieve a function's data from both databases for side-by-side comparison."""
     err1 = check_db(db1_path)
@@ -218,32 +222,44 @@ def compare_functions(
             "cyclomatic_complexity": row.get("cyclomatic_complexity", 0),
             "nodes": row.get("nodes", 0),
             "edges": row.get("edges", 0),
-            "pseudocode": row.get("pseudocode", ""),
-            "assembly": row.get("assembly", ""),
+            "pseudocode": row.get("pseudocode", "") if include_full_code else "",
+            "assembly": row.get("assembly", "") if include_full_code else "",
+            "code_omitted": not include_full_code,
             "bytes_hash": row.get("bytes_hash", ""),
         }
 
-    return dumps(
-        {
-            "identity": identity,
-            "function_old": _short(func1),
-            "function_new": _short(func2),
-            "comparison": {
-                "name_changed": func1.get("name") != func2.get("name"),
-                "instructions_added": (func2.get("instructions") or 0)
-                - (func1.get("instructions") or 0),
-                "complexity_change": (func2.get("cyclomatic_complexity") or 0)
-                - (func1.get("cyclomatic_complexity") or 0),
-                "hash_changed": func1.get("bytes_hash") != func2.get("bytes_hash"),
-            },
-            "ida_pro_mcp": {
-                "db1": db1_path,
-                "db2": db2_path,
-                "address_old": func1.get("address", ""),
-                "address_new": func2.get("address", ""),
-            },
+    payload = {
+        "identity": identity,
+        "function_old": _short(func1),
+        "function_new": _short(func2),
+        "comparison": {
+            "name_changed": func1.get("name") != func2.get("name"),
+            "instructions_added": (func2.get("instructions") or 0)
+            - (func1.get("instructions") or 0),
+            "complexity_change": (func2.get("cyclomatic_complexity") or 0)
+            - (func1.get("cyclomatic_complexity") or 0),
+            "hash_changed": func1.get("bytes_hash") != func2.get("bytes_hash"),
+        },
+        "ida_pro_mcp": {
+            "db1": db1_path,
+            "db2": db2_path,
+            "address_old": func1.get("address", ""),
+            "address_new": func2.get("address", ""),
+        },
+    }
+
+    if include_diff:
+        p1 = func1.get("pseudocode", "") or ""
+        p2 = func2.get("pseudocode", "") or ""
+        a1 = func1.get("assembly", "") or ""
+        a2 = func2.get("assembly", "") or ""
+        limit = max(0, min(int(max_diff_lines), 1000))
+        payload["diff"] = {
+            "pseudocode": build_code_diff(p1, p2, limit) if (p1 or p2) else None,
+            "assembly": build_code_diff(a1, a2, limit) if (a1 or a2) else None,
         }
-    )
+
+    return dumps(payload)
 
 
 def find_function_match(db1_path: str, db2_path: str, address: str = "", name: str = "", match_results_path: str = "") -> str:

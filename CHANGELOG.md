@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.0 — 2026-12-10
+
+- Added `check_environment` core MCP tool and `diaphora-mcp` CLI (`serve`, `doctor`, `config`, `--version`) to verify IDA/Diaphora/Python readiness and generate ready-to-paste MCP client configs.
+- Added `triage_patch` core MCP tool for single-call patch triage over `.diaphora` results with batched SQL loading, objective instruction/complexity/CFG deltas, and bounded unified pseudocode/assembly diffs.
+- Added `export_markdown_report` core MCP tool to generate shareable Markdown patch-diff reports (inline or safely written inside `DIAPHORA_OUTPUT_ROOT` without overwriting).
+- Enhanced `compare_functions` with built-in bounded unified `pseudocode` / `assembly` diffs and `include_full_code=False` compact mode.
+- Expanded the default focused MCP surface from 10 to 13 core tools (24 total with `DIAPHORA_ENABLE_LEGACY_TOOLS=1`).
+- Updated `README.md`, `README.ru.md`, `docs/TOOLS.md`, and added `tests/test_v1_2_features.py`.
+
 ## v1.1.1 — 2026-12-10
 
 - Fixed `DatabaseCacheManager` LRU eviction and explicit `evict()` crash when `CallGraphEngine` uses `LazyAdjacencyDict` / `LazyCallersDict`, added `RLock` thread safety, and normalized cache keys with `os.path.abspath(os.path.normpath(...))`.

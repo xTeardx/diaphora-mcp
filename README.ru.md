@@ -2,16 +2,20 @@
 
 # Diaphora MCP
 
-Сравнивайте две версии бинарника, разобранные в IDA, прямо из ИИ-ассистента. MCP экспортирует сохранённые базы IDA, запускает [Diaphora](https://github.com/joxeankoret/diaphora) и даёт ИИ код соответствующих функций и изменения графа вызовов.
+[![CI](https://github.com/xTeardx/diaphora-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/xTeardx/diaphora-mcp/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-По умолчанию доступны **10 инструментов** для сравнения. Diaphora сопоставляет функции, а ИИ читает настоящий код и объясняет изменения.
+Сравнивайте две версии бинарника, разобранные в IDA, прямо из ИИ-ассистента — для **patch diffing, анализа 1-day/CVE и сравнения перебазированных бинарников**. Diaphora MCP экспортирует базы IDA, запускает [Diaphora](https://github.com/joxeankoret/diaphora) и даёт ассистенту быстрый триаж патчей в один вызов, unified diff кода, дельты графа вызовов и отчёты в Markdown.
 
-[Быстрый старт](#быстрый-старт) · [Примеры](#примеры) · [Инструменты](#инструменты) · [Решение проблем](#решение-проблем)
+По умолчанию доступны **13 базовых инструментов** (`check_environment`, `triage_patch`, `export_markdown_report`, `compare_functions`, `get_changed_callgraph` и др.) — это дополняет инструменты вроде `ida-pro-mcp` (анализ одного бинарника) полноценным межверсионным диффом.
+
+[Быстрый старт](#быстрый-старт) · [Пайплайн патч-диффа](#пайплайн-патч-диффа) · [Примеры](#примеры) · [Инструменты](docs/TOOLS.md) · [Решение проблем](#решение-проблем)
 
 ```text
-old.i64 + new.i64 → headless-экспорт → SQLite-экспорты + результаты diff
-                                           ↓
-                                 сводка → код функций → граф вызовов
+old.i64 + new.i64 ─▶ headless-экспорт ─▶ SQLite-экспорты + .diaphora-результаты
+                                                  │
+                       triage_patch / unified diff / граф вызовов / Markdown-отчёт
 ```
 
 ## Требования
@@ -25,7 +29,7 @@ IDA и Diaphora устанавливаются отдельно. Проверк�
 
 ## Быстрый старт
 
-### 1. Установить сервер и создать каталог результатов
+### 1. Установить сервер, проверить окружение и сгенерировать конфиг
 
 ```powershell
 git clone https://github.com/xTeardx/diaphora-mcp.git
@@ -33,11 +37,17 @@ cd diaphora-mcp
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 New-Item -ItemType Directory -Force C:\diaphora-outputs | Out-Null
+
+# Проверить готовность IDA Pro, Diaphora и каталога результатов:
+.\.venv\Scripts\diaphora-mcp.exe doctor
+
+# Сгенерировать готовый MCP-конфиг для клиента:
+.\.venv\Scripts\diaphora-mcp.exe config --output-root C:\diaphora-outputs
 ```
 
 ### 2. Подключить MCP
 
-Добавьте запись в MCP-конфигурацию своего клиента. Замените пути к репозиторию, IDA и плагину на свои. Укажите Python из окружения, в котором установлен проект.
+Вставьте сгенерированный JSON в конфигурацию вашего клиента (Claude Code, Codex, Cursor и т.д.) или используйте шаблон ниже:
 
 ```json
 {
@@ -55,7 +65,15 @@ New-Item -ItemType Directory -Force C:\diaphora-outputs | Out-Null
 }
 ```
 
-Клиент сам запускает сервер через stdio — отдельный веб-сервис поднимать не нужно. После изменения кода или переменных окружения перезапустите MCP. При успешном подключении будут видны 10 инструментов из таблицы ниже.
+Клиент сам запускает сервер через stdio — отдельный веб-сервис поднимать не нужно. После изменения кода или переменных окружения перезапустите MCP. При успешном подключении будут видны **13 базовых инструментов** (`check_environment`, `triage_patch`, `export_markdown_report` и др.).
+
+## Пайплайн патч-диффа
+
+1. **`check_environment`** — проверить готовность `idat`, `DIAPHORA_DIR`, Python и `DIAPHORA_OUTPUT_ROOT`.
+2. **`batch_export_and_diff`** — выполнить headless-экспорт `old.i64` + `new.i64` и получить `.diaphora`-результаты.
+3. **`triage_patch`** — в один вызов получить список изменённых функций (`ratio < 1.0`) с дельтами инструкций/сложности и компактным unified diff псевдокода/ассемблера.
+4. **`compare_functions` / `get_changed_callgraph`** — детально разобрать конкретную функцию со встроенным unified diff и маппингом адресов (`match_results_path`).
+5. **`export_markdown_report`** — сформировать готовый Markdown-отчёт по патчу.
 
 ### 3. Попросить ИИ сравнить файлы
 
