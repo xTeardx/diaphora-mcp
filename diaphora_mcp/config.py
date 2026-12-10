@@ -136,4 +136,4 @@ IDAT_PATH = _find_idat()
 DIAPHORA_DIR = _find_diaphora()
 DIAPHORA_SCRIPT = os.path.join(DIAPHORA_DIR, "diaphora.py") if DIAPHORA_DIR else ""
 HEADLESS_WRAPPER = os.path.join(_PROJECT_ROOT, "_diaphora_headless.py")
-PYTHON = _env("DIAPHORA_PYTHON", sys.executable)
+PYTHON = _env("DIAPHORA_PYTHON") or sys.executable

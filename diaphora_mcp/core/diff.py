@@ -294,11 +294,11 @@ def get_diff_summary(results_path: str) -> str:
 
     # Safe aggregation — use the actual type column
     agg_sql = (
-        f"SELECT {type_col} as type, count(*) as cnt, "
-        f"round(avg(CAST({ratio_col} AS REAL)), 4) as avg_ratio, "
-        f"round(max(CAST({ratio_col} AS REAL)), 4) as max_ratio, "
-        f"round(min(CAST({ratio_col} AS REAL)), 4) as min_ratio "
-        f"FROM results GROUP BY {type_col}"
+        f'SELECT "{type_col}" as type, count(*) as cnt, '
+        f'round(avg(CAST("{ratio_col}" AS REAL)), 4) as avg_ratio, '
+        f'round(max(CAST("{ratio_col}" AS REAL)), 4) as max_ratio, '
+        f'round(min(CAST("{ratio_col}" AS REAL)), 4) as min_ratio '
+        f'FROM results GROUP BY "{type_col}"'
     )
     try:
         cur.execute(agg_sql)
@@ -307,28 +307,31 @@ def get_diff_summary(results_path: str) -> str:
         type_stats = []
 
     # Read top best and partial using adaptive approach
-    where_best = f"{type_col} = 'best'"
+    where_best = f'"{type_col}" = \'best\''
     best_results = read_adaptive_table(
         results_path, _RESULTS_COLUMN_MAP, "results",
         extra_where=where_best,
         row_factory=sqlite3.Row, limit=10,
-        order_by=f"CAST({ratio_col} AS REAL) ASC, rowid ASC",
+        order_by=f'CAST("{ratio_col}" AS REAL) ASC, rowid ASC',
     )
 
-    where_partial = f"{type_col} = 'partial'"
+    where_partial = f'"{type_col}" = \'partial\''
     partial_results = read_adaptive_table(
         results_path, _RESULTS_COLUMN_MAP, "results",
         extra_where=where_partial,
         row_factory=sqlite3.Row, limit=10,
-        order_by=f"CAST({ratio_col} AS REAL) ASC, rowid ASC",
+        order_by=f'CAST("{ratio_col}" AS REAL) ASC, rowid ASC',
     )
 
     # Unmatched counts
     try:
         avail_unmatched = get_table_columns(results_path, "unmatched")
-        utype_col = "type" if "type" in avail_unmatched else "match_type"
-        cur.execute(f"SELECT {utype_col}, count(*) FROM unmatched GROUP BY {utype_col}")
-        unmatched = [dict(zip(["type", "count"], r)) for r in cur.fetchall()]
+        utype_col = dict(resolve_columns(avail_unmatched, _UNMATCHED_COLUMN_MAP)).get("type")
+        if utype_col:
+            cur.execute(f'SELECT "{utype_col}", count(*) FROM unmatched GROUP BY "{utype_col}"')
+            unmatched = [dict(zip(["type", "count"], r)) for r in cur.fetchall()]
+        else:
+            unmatched = []
     except Exception:
         unmatched = []
 

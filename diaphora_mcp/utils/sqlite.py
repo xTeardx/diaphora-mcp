@@ -175,9 +175,9 @@ def read_adaptive_table(
     """
     import sqlite3
     conn = get_connection(db_path)
-    if row_factory:
-        conn.row_factory = row_factory
     cur = conn.cursor()
+    if row_factory:
+        cur.row_factory = row_factory
 
     sql, resolved = safe_results_query(db_path, column_map, table, extra_where)
     if order_by:
@@ -406,6 +406,7 @@ def check_results_db(path: str) -> str | None:
         return f"Results file not found: {path}"
 
     conn = None
+    should_close_cached = False
     try:
         conn = sqlite3.connect(path, timeout=10)
         tables = {
@@ -416,17 +417,20 @@ def check_results_db(path: str) -> str | None:
         }
         missing = [name for name in ("config", "results") if name not in tables]
         if missing:
+            should_close_cached = True
             return (
                 f"Not a valid Diaphora diff results database: {path}\n"
                 f"missing required table(s): {', '.join(missing)}"
             )
         return None
     except sqlite3.DatabaseError as exc:
+        should_close_cached = True
         return f"Not a valid Diaphora diff results database: {path}\n{exc}"
     finally:
         if conn is not None:
             conn.close()
-        close_connection(path)
+        if should_close_cached:
+            close_connection(path)
 
 
 def get_funcs_batch(
@@ -478,9 +482,12 @@ def get_funcs_batch(
         for i in range(0, len(keys), chunk_size):
             chunk = keys[i:i + chunk_size]
             db_keys = [k for k, _ in chunk]
+            key_to_origs: dict[str, list[str]] = {}
+            for key, orig in chunk:
+                key_to_origs.setdefault(key, []).append(orig)
             placeholders = ",".join("?" for _ in db_keys)
-            conn.row_factory = sqlite3.Row
             cur = conn.cursor()
+            cur.row_factory = sqlite3.Row
             cur.execute(
                 f"SELECT address, name, nodes, edges, cyclomatic_complexity, "
                 f"instructions, pseudocode, assembly, prototype, bytes_hash "
@@ -490,9 +497,8 @@ def get_funcs_batch(
             for row in cur.fetchall():
                 fd = dict(row)
                 addr = fd.get("address", "")
-                for key, orig in chunk:
-                    if key == addr:
-                        result[orig] = fd
+                for orig in key_to_origs.get(addr, ()):
+                    result[orig] = fd
         return result
     except Exception:
         return {}
@@ -507,10 +513,12 @@ def get_func(db_path: str, address: str = "", name: str = "") -> dict | None:
     if err:
         return None
     conn = get_connection(db_path)
-    conn.row_factory = sqlite3.Row
     cur = conn.cursor()
+    cur.row_factory = sqlite3.Row
     if address:
         addrs = get_query_addresses(conn, address)
+        if not addrs:
+            return None
         placeholders = ",".join("?" for _ in addrs)
         cur.execute(
             f"SELECT address, name, nodes, edges, instructions, "
@@ -586,28 +594,36 @@ def get_callgraph(db_path: str, func_address: str) -> dict:
 
 
 def resolve_func_names(db_path: str, addresses: list[str]) -> dict:
-    """Resolve a list of addresses to {addr: name} in one query."""
+    """Resolve a list of addresses to {addr: name} in batched queries."""
     if not addresses:
         return {}
     conn = get_connection(db_path)
     cur = conn.cursor()
     use_decimal = _detect_decimal(conn)
-    norm = {norm_addr(a, False): a for a in addresses}
-    db_keys = []
-    db_to_orig = {}
-    for k, orig in norm.items():
+    db_keys: list[str] = []
+    db_to_origs: dict[str, list[str]] = {}
+    for orig in dict.fromkeys(addresses):
         for cand in get_query_addresses(use_decimal, orig):
             db_keys.append(cand)
-            db_to_orig[cand] = orig
+            db_to_origs.setdefault(cand, []).append(orig)
 
-    placeholders = ",".join("?" for _ in db_keys)
-    cur.execute(
-        f"SELECT address, name FROM functions WHERE address IN ({placeholders})",
-        db_keys,
-    )
+    if not db_keys:
+        return {}
+
     result = {}
-    for row in cur.fetchall():
-        addr = row[0]
-        orig = db_to_orig.get(addr, addr)
-        result[orig] = row[1]
+    chunk_size = 500
+    for i in range(0, len(db_keys), chunk_size):
+        chunk = db_keys[i:i + chunk_size]
+        placeholders = ",".join("?" for _ in chunk)
+        cur.execute(
+            f"SELECT address, name FROM functions WHERE address IN ({placeholders})",
+            chunk,
+        )
+        for addr, name in cur.fetchall():
+            origs = db_to_origs.get(addr)
+            if origs:
+                for orig in origs:
+                    result[orig] = name
+            else:
+                result[addr] = name
     return result

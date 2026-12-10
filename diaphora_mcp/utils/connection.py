@@ -89,25 +89,29 @@ class DatabaseCacheManager:
     evicted — its dicts are cleared so the GC can reclaim the memory.
     """
 
-    __slots__ = ("_cache", "_max")
+    __slots__ = ("_cache", "_max", "_lock")
 
     def __init__(self, max_databases: int = 2):
         self._max = max_databases
+        self._lock = threading.RLock()
         # db_path -> {"indexed": IndexedDatabase|None, "cg": CallGraphEngine|None}
         self._cache: OrderedDict = OrderedDict()
 
     def get_indexed(self, db_path: str):
         """Return an IndexedDatabase for *db_path*, creating it if needed."""
-        entry = self._get_or_create(db_path)
-        return entry["indexed"]
+        with self._lock:
+            entry = self._get_or_create(db_path)
+            return entry["indexed"]
 
     def get_callgraph(self, db_path: str):
         """Return a CallGraphEngine for *db_path*, creating it if needed."""
-        entry = self._get_or_create(db_path)
-        return entry["cg"]
+        with self._lock:
+            entry = self._get_or_create(db_path)
+            return entry["cg"]
 
     def _get_or_create(self, db_path: str) -> dict:
         """Access or create a cache entry, applying LRU eviction."""
+        db_path = os.path.abspath(os.path.normpath(db_path))
         if db_path in self._cache:
             self._cache.move_to_end(db_path)
             return self._cache[db_path]
@@ -124,16 +128,10 @@ class DatabaseCacheManager:
         self._cache[db_path] = entry
         return entry
 
-    def _evict_lru(self):
-        """Remove the least recently used entry and release its memory."""
-        if not self._cache:
-            return
-        db_path, entry = self._cache.popitem(last=False)  # FIFO = LRU
-
-        # Close the SQLite connection to release file handles
+    def _release_entry(self, db_path: str, entry: dict) -> None:
+        """Close SQLite connection and clear in-memory caches for an evicted entry."""
         close_connection(db_path)
 
-        # Clear dicts so the GC can reclaim memory
         indexed = entry.get("indexed")
         if indexed:
             indexed.addr_to_name.clear()
@@ -146,23 +144,34 @@ class DatabaseCacheManager:
             cg.adjacency.clear()
             cg.callers.clear()
 
+    def _evict_lru(self):
+        """Remove the least recently used entry and release its memory."""
+        if not self._cache:
+            return
+        db_path, entry = self._cache.popitem(last=False)  # FIFO = LRU
+        self._release_entry(db_path, entry)
+
     def evict(self, db_path: str):
         """Explicitly remove a specific database from the cache."""
-        if db_path not in self._cache:
-            return
-        self._cache.pop(db_path)
-        close_connection(db_path)
-        # Since the entry is no longer referenced by us, the GC will
-        # reclaim it as long as no one else holds a reference.
+        db_path = os.path.abspath(os.path.normpath(db_path))
+        with self._lock:
+            entry = self._cache.pop(db_path, None)
+            if entry is not None:
+                self._release_entry(db_path, entry)
 
     def clear(self):
         """Evict all cached entries."""
-        while self._cache:
-            self._evict_lru()
+        with self._lock:
+            while self._cache:
+                self._evict_lru()
 
     @property
     def size(self) -> int:
         return len(self._cache)
+
+    @property
+    def max_entries(self) -> int:
+        return self._max
 
 
 # Module-level singleton for the MCP server

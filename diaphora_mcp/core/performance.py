@@ -31,7 +31,7 @@ def performance_report() -> str:
         },
         "database_cache": {
             "entries": cache_mgr.size,
-            "max_entries": 2,
+            "max_entries": cache_mgr.max_entries,
             "eviction_policy": "LRU (OrderedDict)",
         },
         "recommendation": (

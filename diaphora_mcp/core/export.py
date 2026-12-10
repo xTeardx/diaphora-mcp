@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 import xmlrpc.client
@@ -450,9 +451,15 @@ def _try_via_plugin(
             progress = status.get("progress", 0)
             total = status.get("total", 0)
             if total > 0:
-                print(f"[Diaphora MCP] Export progress: {percentage}% ({progress}/{total} functions)...")
+                print(
+                    f"[Diaphora MCP] Export progress: {percentage}% ({progress}/{total} functions)...",
+                    file=sys.stderr,
+                )
             else:
-                print(f"[Diaphora MCP] Export is starting/initializing...")
+                print(
+                    "[Diaphora MCP] Export is starting/initializing...",
+                    file=sys.stderr,
+                )
 
         time.sleep(2)
 
@@ -801,7 +808,13 @@ async def export_idb_to_diaphora(
         if publish_err:
             _remove_staged_export(output_path)
             return err_json(publish_err)
-        result = {"ok": True, "path": target_output_path, "backend": backend, "schema": schema}
+        result = {
+            "ok": True,
+            "path": target_output_path,
+            "output_path": target_output_path,
+            "backend": backend,
+            "schema": schema,
+        }
         if log_warn:
             result["warning"] = log_warn
         return dumps(result)
@@ -880,6 +893,7 @@ async def export_idb_to_diaphora(
     result = {
         "success": True,
         "ok": True,
+        "path": output_path,
         "output_path": output_path,
         "size_bytes": os.path.getsize(output_path),
         "exported_from": os.path.basename(idb_path),
@@ -889,22 +903,6 @@ async def export_idb_to_diaphora(
     }
     if log_warn:
         result["warning"] = log_warn
-
-    # Check if program table was filled (required for diff)
-    try:
-        _c = get_connection(output_path)
-        _r = _c.execute("SELECT count(*) FROM program").fetchone()[0]
-        if _r == 0:
-            prog_warn = (
-                "Export incomplete: program table is empty. "
-                "Diff will fail – see Problems.md #3."
-            )
-            if "warning" in result:
-                result["warning"] += " " + prog_warn
-            else:
-                result["warning"] = prog_warn
-    except Exception:
-        pass
 
     return dumps(result)
 

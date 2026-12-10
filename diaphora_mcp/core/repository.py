@@ -3,6 +3,7 @@ Diaphora MCP — caching repository layer and in-memory call graph engine.
 
 Provides function indexes and a preloaded adjacency list for graph traversal.
 """
+from collections import deque
 import sqlite3
 from typing import Dict, List, Optional, Any, Tuple
 
@@ -65,7 +66,7 @@ class IndexedDatabase:
             "nodes, edges, instructions, cyclomatic_complexity, prototype "
             "FROM functions"
         )
-        for row in cur.fetchall():
+        for row in cur:
             addr, name, bhash = row[0], row[1], row[2]
             n_addr = norm_addr(addr, self.use_decimal)
             if name:
@@ -165,7 +166,10 @@ def _query_callgraph_lazy(db_path: str, use_decimal: bool, addr: str, direction:
     conn = get_connection(db_path)
     cur = conn.cursor()
 
-    addrs = get_query_addresses(use_decimal, addr)
+    query_addr = f"0x{addr}" if (use_decimal and addr and not str(addr).lower().startswith("0x")) else addr
+    addrs = get_query_addresses(use_decimal, query_addr)
+    if not addrs:
+        return []
     placeholders = ",".join("?" for _ in addrs)
 
     # Query 1: relationships defined by the function itself (we first find the function ID)
@@ -221,6 +225,9 @@ class LazyAdjacencyDict:
     def __getitem__(self, addr: str) -> List[str]:
         return self.get(addr, [])
 
+    def clear(self) -> None:
+        self._cache.clear()
+
 
 class LazyCallersDict:
     def __init__(self, db_path: str, use_decimal: bool):
@@ -237,6 +244,9 @@ class LazyCallersDict:
 
     def __getitem__(self, addr: str) -> List[str]:
         return self.get(addr, [])
+
+    def clear(self) -> None:
+        self._cache.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -290,11 +300,13 @@ class CallGraphEngine:
         # Map function IDs to their normalised addresses
         cur.execute("SELECT id, address FROM functions")
         id_to_addr = {
-            row[0]: norm_addr(row[1], self.use_decimal) for row in cur.fetchall()
+            row[0]: norm_addr(row[1], self.use_decimal) for row in cur
         }
 
+        adj_sets: Dict[str, set] = {}
+        caller_sets: Dict[str, set] = {}
         cur.execute("SELECT func_id, address, type FROM callgraph")
-        for fid, target_addr_str, ctype in cur.fetchall():
+        for fid, target_addr_str, ctype in cur:
             source_addr = id_to_addr.get(fid)
             if not source_addr:
                 continue
@@ -302,12 +314,20 @@ class CallGraphEngine:
 
             if ctype == "caller":
                 # target_addr is a caller of source_addr
-                self.callers.setdefault(source_addr, []).append(target_addr)
-                self.adjacency.setdefault(target_addr, []).append(source_addr)
+                if target_addr not in caller_sets.setdefault(source_addr, set()):
+                    caller_sets[source_addr].add(target_addr)
+                    self.callers.setdefault(source_addr, []).append(target_addr)
+                if source_addr not in adj_sets.setdefault(target_addr, set()):
+                    adj_sets[target_addr].add(source_addr)
+                    self.adjacency.setdefault(target_addr, []).append(source_addr)
             else:
                 # target_addr is a callee of source_addr
-                self.adjacency.setdefault(source_addr, []).append(target_addr)
-                self.callers.setdefault(target_addr, []).append(source_addr)
+                if target_addr not in adj_sets.setdefault(source_addr, set()):
+                    adj_sets[source_addr].add(target_addr)
+                    self.adjacency.setdefault(source_addr, []).append(target_addr)
+                if source_addr not in caller_sets.setdefault(target_addr, set()):
+                    caller_sets[target_addr].add(source_addr)
+                    self.callers.setdefault(target_addr, []).append(source_addr)
 
     def bfs_traverse(
         self, start_addr: str, depth: int, direction: str = "callees"
@@ -319,11 +339,11 @@ class CallGraphEngine:
         self._ensure_loaded()
         visited: set = set()
         result: List[Dict[str, Any]] = []
-        queue: List[Tuple[str, int]] = [(norm_addr(start_addr, self.use_decimal), 0)]
+        queue: deque[Tuple[str, int]] = deque([(norm_addr(start_addr, self.use_decimal), 0)])
         graph = self.adjacency if direction == "callees" else self.callers
 
         while queue:
-            addr, level = queue.pop(0)
+            addr, level = queue.popleft()
             if addr in visited or level > depth:
                 continue
             visited.add(addr)

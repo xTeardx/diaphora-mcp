@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## v1.1.1 — 2026-12-10
+
+- Fixed `DatabaseCacheManager` LRU eviction and explicit `evict()` crash when `CallGraphEngine` uses `LazyAdjacencyDict` / `LazyCallersDict`, added `RLock` thread safety, and normalized cache keys with `os.path.abspath(os.path.normpath(...))`.
+- Fixed `check_results_db` prematurely closing valid cached SQLite connections on every call.
+- Batched `resolve_func_names` into 500-key SQL chunks and optimized `get_funcs_batch` alias mapping from O(N^2) to O(1) dict lookup without mutating connection-wide `row_factory`.
+- Deduplicated bidirectional callgraph edges in `CallGraphEngine._load_graph()`, switched `bfs_traverse()` to `collections.deque.popleft()`, and fixed lazy callgraph lookups on decimal-address databases.
+- Guarded `canonical_address()` and `lookup_function()` against malformed or negative hex addresses.
+- Moved diagnostic prints in `export.py` and `graph.py` from `stdout` to `stderr` to keep stdio MCP transport clean.
+- Fixed `get_diff_summary` unmatched column resolution (including `result_type`) and quoted dynamic SQL identifiers.
+- Completed `SECURITY_KEYWORD_CATEGORIES` coverage and precompiled regex/lookup tables in `security.py`.
+- Fixed empty `DIAPHORA_PYTHON` env fallback in `config.py`, `performance_report` `max_entries` reporting, and root `sys.path` check in `diaphora_mcp_server.py`.
+
+## v1.1.0 — 2026-10-12
 
 - Bounded the MCP Python SDK dependency to 1.x, preserving the FastMCP API on clean installs.
 - Reduced the default MCP surface to 10 comparison tools; the previous 21 tools remain opt-in through `DIAPHORA_ENABLE_LEGACY_TOOLS=1`.
@@ -9,6 +21,8 @@
 - Added bounded SQL result pagination and change-oriented deterministic sorting.
 - Strengthened official diff-schema validation and corrected unsafe-call removal signals.
 - Removed unused placeholder/instrumentation/repository wrappers and clarified legacy heuristic limitations.
+
+## v1.0.6 — 2026-07-15
 
 - Added authoritative Diaphora old-to-new function mapping for rebased
   cross-version analysis.
