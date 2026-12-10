@@ -9,8 +9,7 @@ This repository contains a local stdio MCP server for:
 - exporting `.i64`/`.idb` databases through Diaphora;
 - comparing official Diaphora SQLite exports;
 - matching functions across rebased binaries;
-- inspecting matched code and mapped call graphs through 10 core tools;
-- optional legacy heuristics only with `DIAPHORA_ENABLE_LEGACY_TOOLS=1`.
+- inspecting matched code and mapped call graphs through 13 core tools.
 
 ## Source map
 

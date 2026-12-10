@@ -20,12 +20,10 @@ from diaphora_mcp.utils.sqlite import check_db_for_diff, get_callgraph
 @pytest.mark.parametrize(
     "module_name, function_name",
     [
-        ("diaphora_mcp.core.security", "analyze_diff_results"),
-        ("diaphora_mcp.core.security", "detect_security_patches"),
-        ("diaphora_mcp.core.graph", "find_patch_root"),
+        ("diaphora_mcp.core.diff", "get_diff_results"),
         ("diaphora_mcp.core.diff", "get_diff_summary"),
-        ("diaphora_mcp.core.ranking", "rank_changes"),
-        ("diaphora_mcp.core.report", "summarize_patch"),
+        ("diaphora_mcp.core.triage", "triage_patch"),
+        ("diaphora_mcp.core.triage", "export_markdown_report"),
     ],
 )
 def test_results_tools_reject_non_sqlite_input_as_json_error(
@@ -399,7 +397,5 @@ def test_documented_tool_count_matches_registry():
     import diaphora_mcp
 
     registered = diaphora_mcp.mcp._tool_manager._tools
-    from diaphora_mcp.diaphora_mcp_server import LEGACY_TOOLS_ENABLED
-    assert len(registered) == (24 if LEGACY_TOOLS_ENABLED else 13)
-    assert "compare_functions" in registered
-    assert ("performance_report" in registered) == LEGACY_TOOLS_ENABLED
+    assert len(registered) == 13
+    assert "triage_patch" in registered

@@ -45,6 +45,7 @@ class FunctionMatch:
     ratio: float = 0.0
     old_name: str = ""
     new_name: str = ""
+    description: str = ""
 
 
 class FunctionMapping:
@@ -96,6 +97,7 @@ class FunctionMapping:
                     ratio=ratio,
                     old_name=str(row.get("name") or ""),
                     new_name=str(row.get("name2") or ""),
+                    description=str(row.get("description") or ""),
                 )
             )
 
@@ -218,7 +220,7 @@ def resolve_pair(db1_path, db2_path, address="", name="", address2="", name2="",
         if not match:
             return old, None, {"method": "unmatched_or_ambiguous_results"}, mapping
         new = lookup_function(db2_path, "0x" + match.new_address)
-        return old, new, {"method": "diaphora_mapping", "match_type": match.match_type, "ratio": match.ratio}, mapping
+        return old, new, {"method": "diaphora_mapping", "match_type": match.match_type, "ratio": match.ratio, "description": match.description}, mapping
     conn = get_connection(db2_path)
     conn.row_factory = sqlite3.Row
     conn_old = get_connection(db1_path)

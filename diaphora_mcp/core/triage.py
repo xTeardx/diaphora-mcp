@@ -177,6 +177,7 @@ def _collect_triage_data(
         entry: dict[str, Any] = {
             "type": row.get("type") or "",
             "ratio": row.get("ratio"),
+            "description": row.get("description") or "",
             "address_old": addr1,
             "address_new": addr2,
             "name_old": name1,
@@ -383,15 +384,16 @@ def export_markdown_report(
         lines.append("_No changed matches (`ratio < 1.0`) found._")
     else:
         lines.extend([
-            "| # | Ratio | Type | Old Function | New Function | Insns Δ | CC Δ |",
-            "| ---: | ---: | --- | --- | --- | ---: | ---: |",
+            "| # | Ratio | Type | Diaphora Heuristic | Old Function | New Function | Insns Δ | CC Δ |",
+            "| ---: | ---: | --- | --- | --- | --- | ---: | ---: |",
         ])
         for idx, item in enumerate(items, 1):
             ratio_str = f"{float(item['ratio']):.3f}" if item["ratio"] is not None else "n/a"
+            heuristic = item.get("description") or "—"
             old_label = f"`{item['name_old']}` (`0x{item['address_old']}`)"
             new_label = f"`{item['name_new']}` (`0x{item['address_new']}`)"
             lines.append(
-                f"| {idx} | {ratio_str} | {item['type']} | {old_label} | {new_label} "
+                f"| {idx} | {ratio_str} | {item['type']} | {heuristic} | {old_label} | {new_label} "
                 f"| {item['instructions_delta']:+d} | {item['complexity_delta']:+d} |"
             )
 

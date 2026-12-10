@@ -1,4 +1,4 @@
-"""The default MCP surface exposes evidence, with legacy tools opt-in."""
+"""The MCP surface exposes only the 13 factual Diaphora comparison tools."""
 
 import json
 import os
@@ -30,12 +30,5 @@ def test_default_tools_are_focused_on_comparison():
     assert registered_tools("0") == CORE_TOOLS
 
 
-def test_legacy_tools_are_explicitly_opt_in():
-    tools = registered_tools("1")
-    assert CORE_TOOLS < tools
-    assert len(tools) == 24
-    assert "performance_report" in tools
-
-
-def test_other_values_do_not_enable_legacy_tools():
-    assert registered_tools("true") == CORE_TOOLS
+def test_legacy_toggle_no_longer_registers_removed_heuristic_tools():
+    assert registered_tools("1") == CORE_TOOLS

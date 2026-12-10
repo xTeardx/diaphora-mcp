@@ -34,14 +34,6 @@ Pass `match_results_path` for cross-version comparisons. An explicit second sele
 
 For code analysis, export with `use_decompiler=true` and `summaries_only=false`. Missing pseudocode is unavailable evidence, not proof that behavior stayed unchanged.
 
-## Optional legacy tools
-
-Set `DIAPHORA_ENABLE_LEGACY_TOOLS=1` before starting the server to expose the full 24-tool interface (13 core + 11 optional legacy triage/heuristic tools). The additional tools are:
-
-`find_function_match`, `explain_similarity`, `detect_behavior_change`, `compare_call_path`, `find_patch_root`, `rank_changes`, `summarize_patch`, `analyze_diff_results`, `detect_security_patches`, `transfer_metadata`, and `performance_report`.
-
-These are compatibility and triage aids. Feature/ranking/root scores use arbitrary weights, do not explain Diaphora's internal ratio, and do not measure calibrated confidence, importance, exploitability or causation. Behavior summaries describe measured differences; security flags indicate patterns requiring inspection. Unmatched functions are not confirmed additions/deletions. Metadata transfer prepares data for review and does not apply changes to IDA.
-
 ## Input/output contract
 
 Inspection tools accept Diaphora exports; diff tools require the supported official Diaphora 3.4.1 schema baseline. Results tools expect `.diaphora` SQLite results, never an `.i64`/`.idb`. Old is primary; new is secondary. Newly generated exports/results must stay below `DIAPHORA_OUTPUT_ROOT` (or the documented input-directory fallback) and cannot replace an existing target.

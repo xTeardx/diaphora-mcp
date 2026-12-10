@@ -12,14 +12,12 @@ import pytest
 from diaphora_mcp import config as config_module
 from diaphora_mcp.core import export as export_module
 from diaphora_mcp.core.diff import get_diff_summary
-from diaphora_mcp.core.graph import find_patch_root
 from diaphora_mcp.core.mapping import canonical_address, lookup_function
 from diaphora_mcp.core.repository import (
     CallGraphEngine,
     LazyAdjacencyDict,
     LazyCallersDict,
 )
-from diaphora_mcp.core.security import match_security_keywords
 from diaphora_mcp.utils.connection import DatabaseCacheManager, close_all, get_connection
 from diaphora_mcp.utils.sqlite import (
     check_results_db,
@@ -229,28 +227,7 @@ def test_callgraph_engine_deduplicates_bidirectional_edges(tmp_path):
     assert cg.callers["402000"] == ["401000"]
 
 
-def test_find_patch_root_includes_decimal_and_hex_candidates(tmp_path):
-    old_db = tmp_path / "old.sqlite"
-    new_db = tmp_path / "new.sqlite"
-    results = tmp_path / "diff.diaphora"
-    _create_export_db(old_db, [(1, str(0x401000), "same_fn"), (2, str(0x402000), "changed_fn")])
-    _create_export_db(new_db, [(1, str(0x501000), "same_fn"), (2, str(0x502000), "changed_fn")])
-    _create_results_db(
-        results,
-        old_db,
-        new_db,
-        [
-            ("401000", "same_fn", "501000", "same_fn", 1.0, "best"),
-            ("402000", "changed_fn", "502000", "changed_fn", 0.7, "partial"),
-        ],
-    )
-
-    report = json.loads(find_patch_root(str(results)))
-    assert report["total_changed_functions"] == 2
-    assert len(report["all_candidates_ranked"]) == 2
-
-
-def test_no_stdout_pollution_in_plugin_export_and_find_patch_root(tmp_path, monkeypatch, capsys):
+def test_no_stdout_pollution_in_plugin_export(tmp_path, monkeypatch, capsys):
     idb = tmp_path / "sample.i64"
     idb.write_bytes(b"idb")
     out = tmp_path / "out.sqlite"
@@ -275,26 +252,6 @@ def test_no_stdout_pollution_in_plugin_export_and_find_patch_root(tmp_path, monk
     assert captured.out == ""
     assert "Export progress" in captured.err
 
-    # Also check find_patch_root error path writes to stderr, not stdout
-    old_db = tmp_path / "old.sqlite"
-    new_db = tmp_path / "new.sqlite"
-    results = tmp_path / "diff.diaphora"
-    _create_export_db(old_db, [(1, "401000", "f1")])
-    _create_export_db(new_db, [(1, "501000", "f1")])
-    _create_results_db(
-        results, old_db, new_db, [("401000", "f1", "501000", "f1", 0.7, "partial")]
-    )
-
-    class BrokenMgr:
-        def get_indexed(self, _p):
-            raise RuntimeError("boom")
-
-    monkeypatch.setattr("diaphora_mcp.core.graph.get_cache_manager", lambda: BrokenMgr())
-    find_patch_root(str(results))
-    captured2 = capsys.readouterr()
-    assert captured2.out == ""
-    assert "boom" in captured2.err
-
 
 def test_get_diff_summary_supports_result_type_unmatched_column(tmp_path):
     old_db = tmp_path / "old.sqlite"
@@ -314,25 +271,6 @@ def test_get_diff_summary_supports_result_type_unmatched_column(tmp_path):
     summary = json.loads(get_diff_summary(str(results)))
     counts = {item["type"]: item["count"] for item in summary["unmatched"]}
     assert counts == {"primary": 1, "secondary": 1}
-
-
-def test_security_keyword_matching_categories_and_semantics():
-    assert not match_security_keywords("author", "", "")["matched"]
-    auth_hit = match_security_keywords("authenticate_user", "", "")
-    assert auth_hit["matched"]
-    assert "auth" in auth_hit["categories"]
-
-    tls_hit = match_security_keywords("tls_handshake", "", "")
-    assert "crypto" in tls_hit["categories"]
-    assert "other" not in tls_hit["categories"]
-
-    path_hit = match_security_keywords("path_traversal_check", "", "")
-    assert "file_io" in path_hit["categories"]
-    assert "other" not in path_hit["categories"]
-
-    ws_hit = match_security_keywords("websocket_recv", "", "")
-    assert "network" in ws_hit["categories"]
-    assert "other" not in ws_hit["categories"]
 
 
 def test_config_python_empty_env_falls_back_to_sys_executable(monkeypatch):
