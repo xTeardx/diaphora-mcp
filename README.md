@@ -1,4 +1,4 @@
-[Русская версия](README.ru.md)
+[Русская версия](README.ru.md) · [Agent Install Guide (`llms.txt`)](llms.txt)
 
 # Diaphora MCP
 
@@ -6,11 +6,8 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Compare two IDA-analyzed binaries from your AI assistant — built for **LLM-first patch diffing, 1-day/CVE analysis, and cross-version rebased binary diffing**. Diaphora MCP exports saved IDA databases, runs [Diaphora](https://github.com/joxeankoret/diaphora), and delivers compact, token-budgeted JSON with one-call triage, batch function comparison, unified code diffs, and mapped call-graph deltas.
-
-The interface exposes **14 LLM-first tools** (`check_environment`, `triage_patch`, `inspect_changed_function`, `compare_functions_batch`, `compare_functions`, `get_changed_callgraph`, and more) — complementing single-binary tools like `ida-pro-mcp` with cross-version diffing.
-
-[Quick start](#quick-start) · [Patch-diff workflow](#patch-diff-workflow) · [Examples](#examples) · [Tools](docs/TOOLS.md) · [Troubleshooting](#troubleshooting)
+**LLM-first MCP server for automated binary diffing via IDA Pro + [Diaphora](https://github.com/joxeankoret/diaphora).**
+All 14 tools return compact single-line JSON with token-budget guards, real Diaphora matching provenance, unified diffs, and rebased address mapping.
 
 ```text
 old.i64 + new.i64 ─▶ headless export ─▶ SQLite exports + .diaphora results
@@ -18,251 +15,51 @@ old.i64 + new.i64 ─▶ headless export ─▶ SQLite exports + .diaphora resul
            triage_patch / inspect_changed_function / compare_functions_batch
 ```
 
-## Requirements
+## Install with your AI Agent
 
-- Python 3.10+, IDA Pro with `idat.exe`/`idat64`, and an installed Diaphora plugin.
-- Both binaries analyzed and saved as `.i64`/`.idb` databases.
-- A local MCP client, such as Codex, Claude Code or Cursor.
-- A compatible Hex-Rays decompiler only if you want pseudocode.
+Give your AI assistant (Claude Code, Cursor, Codex, Antigravity) this prompt:
 
-IDA and Diaphora are installed separately. Diff-schema validation currently targets Diaphora **3.4.1**; other schemas may need compatibility updates. The Python interpreter used for the diff must have Diaphora's standalone dependencies installed.
+```text
+Follow https://raw.githubusercontent.com/xTeardx/diaphora-mcp/master/llms.txt to install diaphora-mcp, verify IDA/Diaphora with `diaphora-mcp doctor --json`, and configure the MCP server.
+```
 
-## Quick start
+## Manual Quick Start
 
-### 1. Install, verify your environment, and generate MCP config
+Requirements: Python 3.10+, IDA Pro (`idat.exe` / `idat64`), and the [Diaphora](https://github.com/joxeankoret/diaphora) plugin.
 
 ```powershell
 git clone https://github.com/xTeardx/diaphora-mcp.git
 cd diaphora-mcp
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
-New-Item -ItemType Directory -Force C:\diaphora-outputs | Out-Null
-
-# Verify IDA Pro, Diaphora, and output directory readiness:
 .\.venv\Scripts\diaphora-mcp.exe doctor
-
-# Generate a ready-to-paste MCP client config:
-.\.venv\Scripts\diaphora-mcp.exe config --output-root C:\diaphora-outputs
+.\.venv\Scripts\diaphora-mcp.exe config --client generic --output-root C:\diaphora-outputs
 ```
 
-### 2. Connect the MCP server
+Paste the generated JSON into your MCP client config and restart the client.
 
-Paste the generated JSON into your client's MCP configuration (Claude Code, Codex, Cursor, etc.), or use the template below:
-
-```json
-{
-  "mcpServers": {
-    "diaphora": {
-      "command": "C:/src/diaphora-mcp/.venv/Scripts/python.exe",
-      "args": ["C:/src/diaphora-mcp/diaphora_mcp_server.py"],
-      "env": {
-        "IDAT_PATH": "C:/Program Files/IDA Professional 9.3/idat.exe",
-        "DIAPHORA_DIR": "C:/Program Files/IDA Professional 9.3/plugins/diaphora",
-        "DIAPHORA_OUTPUT_ROOT": "C:/diaphora-outputs"
-      }
-    }
-  }
-}
-```
-
-The client launches the server over stdio; there is no separate web service to start. Restart the MCP server after changing its code or environment. A successful connection exposes the **14 LLM-first tools** (`check_environment`, `triage_patch`, `inspect_changed_function`, `compare_functions_batch`, etc.).
-
-## Patch-diff workflow
+## LLM Diffing Workflow
 
 1. **`check_environment`** — confirm `idat`, `DIAPHORA_DIR`, Python, and `DIAPHORA_OUTPUT_ROOT` are ready.
-2. **`batch_export_and_diff`** — export `old.i64` + `new.i64` headlessly and produce `.diaphora` results.
-3. **`triage_patch`** — paginated, multi-sort (`ratio`, `delta_instructions`, `delta_complexity`), token-budgeted overview of changed functions with Diaphora heuristic provenance and unified diffs.
-4. **`inspect_changed_function` / `compare_functions_batch`** — one-call deep dive (with constant deltas & callgraph deltas) or batch-compare up to 25 functions in a single call.
+2. **`batch_export_and_diff`** — headless export `old.i64` + `new.i64` and run Diaphora diff (`cleanup=False`).
+3. **`triage_patch`** — paginated, multi-sort (`ratio`, `delta_instructions`, `delta_complexity`), token-budgeted overview of changed functions with Diaphora `description` provenance and unified diffs.
+4. **`inspect_changed_function`** / **`compare_functions_batch`** — 1-call deep dive (deltas, `constants_delta`, unified diff, mapped `callgraph` deltas) or batch-compare up to 25 functions at once.
 
-### 3. Ask your assistant to compare the files
+## Tools (14)
 
-```text
-Use Diaphora to compare C:/analysis/old.i64 (old) against
-C:/analysis/new.i64 (new). Save output under C:/diaphora-outputs/run-001.
-Export headlessly with assembly detail, keep the exports, show a summary,
-then inspect partial matches and explain the code changes in the interesting
-functions. Use the result mapping when comparing functions and call graphs.
-```
-
-Choose a **fresh run directory** each time. Existing generated targets are never overwritten.
-
-## Examples
-
-The following JSON blocks are **MCP tool arguments**, not shell commands. Your assistant can call the named tools directly. Paths and `0x401000` are examples; use the paths and addresses returned by your own run.
-
-### 1. Export and compare two IDA databases
-
-Tool: **`batch_export_and_diff`**. Old is always the first input, new the second.
-
-```json
-{
-  "idb1_path": "C:/analysis/old.i64",
-  "idb2_path": "C:/analysis/new.i64",
-  "output_dir": "C:/diaphora-outputs/run-001",
-  "export_mode": "headless",
-  "use_decompiler": false,
-  "summaries_only": false,
-  "cleanup": false,
-  "limit": 100,
-  "unmatched_limit": 50
-}
-```
-
-This keeps assembly detail without requiring Hex-Rays. Select the export profile you need:
-
-| Detail | `use_decompiler` | `summaries_only` | Use |
-| --- | --- | --- | --- |
-| Matching summaries | `false` | `true` | Fast first pass; no detailed code |
-| Assembly | `false` | `false` | Compare disassembly without a decompiler |
-| Assembly + pseudocode | `true` | `false` | Code review with a compatible Hex-Rays decompiler; slower |
-
-Always take output paths from the response:
-
-```text
-OLD_SQLITE = steps.export1.output
-NEW_SQLITE = steps.export2.output
-RESULTS    = steps.diff.output
-```
-
-For this example, the generated files are `old.diaphora.sqlite`, `new.diaphora.sqlite`, and `old_vs_new.diaphora` under `run-001`. Equal input basenames produce distinct `old_`/`new_` export names. Keep `cleanup=false` for later function inspection.
-
-### 2. Get a summary and inspect changed matches
-
-Tool: **`get_diff_summary`**.
-
-```json
-{
-  "results_path": "C:/diaphora-outputs/run-001/old_vs_new.diaphora"
-}
-```
-
-Tool: **`get_diff_results`**. This page starts with lower-ratio partial matches.
-
-```json
-{
-  "results_path": "C:/diaphora-outputs/run-001/old_vs_new.diaphora",
-  "match_type": "partial",
-  "min_ratio": 0.0,
-  "limit": 50,
-  "offset": 0,
-  "unmatched_limit": 50,
-  "unmatched_offset": 0,
-  "sort_by": "ratio",
-  "sort_order": "asc"
-}
-```
-
-`partial` selects a Diaphora match category, not a guarantee of a behavioral change. Use `match_type="all"` for all supported categories. The response includes category counts, the filtered total, matches, unmatched rows, `next_offset` and `next_unmatched_offset`.
-
-To continue, copy the returned next offsets into the next call, keeping the same filters and sort. For example, if they are `50` and `50`, use `offset=50` and `unmatched_offset=50`. A `null` next offset means that list is finished; stop advancing it. The two lists progress independently. Page sizes must be positive and are capped at 5000. Use `sort_order="desc"` to inspect the strongest matches first.
-
-### 3. Compare a matched function and its graph
-
-Tool: **`compare_functions`**.
-
-```json
-{
-  "db1_path": "C:/diaphora-outputs/run-001/old.diaphora.sqlite",
-  "db2_path": "C:/diaphora-outputs/run-001/new.diaphora.sqlite",
-  "address": "0x401000",
-  "match_results_path": "C:/diaphora-outputs/run-001/old_vs_new.diaphora"
-}
-```
-
-The response contains `function_old`, `function_new`, available assembly/pseudocode, measured differences, and identity evidence. You can use `name` instead of `address`. If both selectors are supplied, the address takes precedence; omit it when selecting by name.
-
-Tool: **`get_changed_callgraph`** accepts the same arguments above. It translates corresponding caller/callee addresses before reporting changes, and separates unresolved neighbors from confirmed edge differences.
-
-Prefer **`0x`-prefixed addresses** to make hexadecimal input explicit. Supply `match_results_path` when available: it handles rebasing and renamed functions. Equal addresses alone do not establish identity. Ambiguous or missing matches remain unresolved rather than being called deletions. If you have manually verified a pair, you can provide `address2` or `name2` explicitly.
-
-### 4. Find a function and read its code
-
-Tool: **`search_export_db`**. `name_pattern` uses SQL LIKE: `%` matches any sequence.
-
-```json
-{
-  "db_path": "C:/diaphora-outputs/run-001/old.diaphora.sqlite",
-  "name_pattern": "%parse%",
-  "min_instructions": 20,
-  "limit": 20
-}
-```
-
-Tool: **`get_function_pseudocode`** returns available pseudocode **and assembly**, despite its name.
-
-```json
-{
-  "db_path": "C:/diaphora-outputs/run-001/old.diaphora.sqlite",
-  "address": "0x401000"
-}
-```
-
-If pseudocode is empty, rerun the export into a new run directory with `use_decompiler=true` and `summaries_only=false`, using a compatible decompiler. Use `get_export_info` with `db_path` to inspect export metadata.
-
-### 5. Compare exports you already have
-
-Tool: **`diff_diaphora_dbs`**. This skips IDA export and compares the existing official SQLite exports.
-
-```json
-{
-  "db1_path": "C:/diaphora-outputs/run-001/old.diaphora.sqlite",
-  "db2_path": "C:/diaphora-outputs/run-001/new.diaphora.sqlite",
-  "output_path": "C:/diaphora-outputs/another-diff.diaphora"
-}
-```
-
-For one new export, use `export_idb_to_diaphora` with `idb_path`, a fresh `output_path`, and `export_mode="headless"`.
-
-## Tools
-
-| Tool | Purpose |
+| Category | Tools |
 | --- | --- |
-| `export_idb_to_diaphora` | Export one saved IDA database |
-| `batch_export_and_diff` | Export both databases and compare them |
-| `diff_diaphora_dbs` | Compare existing exports |
-| `get_diff_summary` | Match statistics and bounded examples |
-| `get_diff_results` | Filtered, sorted, paginated results |
-| `get_export_info` | Export metadata and counts |
-| `search_export_db` | Search functions |
-| `get_function_pseudocode` | Read assembly/pseudocode |
-| `compare_functions` | Compare a resolved old/new pair |
-| `get_changed_callgraph` | Compare mapped callers/callees |
+| Diagnostics | `check_environment` |
+| Export & Diff | `export_idb_to_diaphora`, `batch_export_and_diff`, `diff_diaphora_dbs` |
+| Triage & Deep Inspect | `triage_patch`, `inspect_changed_function`, `compare_functions_batch` |
+| Results & DB Query | `get_diff_summary`, `get_diff_results`, `get_export_info`, `search_export_db`, `get_function_pseudocode` |
+| Pairwise & Callgraph | `compare_functions`, `get_changed_callgraph` |
 
-Exact signatures are discoverable through MCP `tools/list`. See [Tool reference](docs/TOOLS.md).
+## Documentation
 
-## Export modes and configuration
-
-| Mode | Behavior |
-| --- | --- |
-| `headless` | Launch IDA headlessly and validate the diff schema; recommended for comparisons |
-| `auto` | Try the active GUI bridge, then headless fallback |
-| `gui` | Require the correct open GUI session; no headless fallback |
-
-`batch_export_and_diff` requires `headless`.
-
-| Environment variable | Meaning |
-| --- | --- |
-| `IDAT_PATH` | Absolute path to the IDA headless executable |
-| `DIAPHORA_DIR` | Directory containing the Diaphora scripts |
-| `DIAPHORA_OUTPUT_ROOT` | Existing allowed root for new exports and diff results |
-| `DIAPHORA_PYTHON` | Optional diff interpreter; defaults to the MCP server's interpreter |
-
-[Configuration](docs/CONFIGURATION.md) · [GUI setup](GUI_INSTRUCTIONS.md).
-
-## Troubleshooting
-
-| Symptom | Action |
-| --- | --- |
-| Target already exists | Use a fresh run directory or output filename |
-| Output outside allowed root | Choose a destination under `DIAPHORA_OUTPUT_ROOT`; create the root first |
-| IDA database passed to a result tool | Use returned `.diaphora.sqlite` exports or `.diaphora` results, as appropriate |
-| Missing/ambiguous counterpart | Check old/new order and mapping; inspect the candidate manually |
-| Empty assembly/pseudocode | Check the export profile; obtain a new detailed export |
-| Export/diff takes a long time | Increase the MCP client timeout; inspect local `logs/`; consider a summaries-only first pass |
-| IDB locked by an IDA session | Close the session or use the matching GUI export mode for a single export |
-| Unsupported schema | Re-export with the supported Diaphora version; see the reported missing tables/columns |
-
-Matching remains heuristic; a high ratio is evidence, not proof. Unmatched functions are not confirmed additions/deletions. Keep binaries, IDBs, exports and logs out of Git. See [Workflows](docs/WORKFLOWS.md), [Limitations](docs/LIMITATIONS.md), and [Security](SECURITY.md).
+- [Agent install & protocol (`llms.txt`)](llms.txt)
+- [Tool reference](docs/TOOLS.md) · [Configuration](docs/CONFIGURATION.md) · [Workflows](docs/WORKFLOWS.md) · [Limitations](docs/LIMITATIONS.md)
+- [GUI setup](GUI_INSTRUCTIONS.md) · [Agent rules](AGENTS.md) · [Security](SECURITY.md)
 
 ## Development
 
@@ -272,5 +69,3 @@ Matching remains heuristic; a high ratio is evidence, not proof. Unmatched funct
 .\.venv\Scripts\python.exe -m compileall -q .
 git diff --check
 ```
-
-The regression suite uses synthetic databases and mocked IDA processes. Real IDA export requires local integration validation. [Contributing](CONTRIBUTING.md) · [Agent instructions](AGENTS.md).

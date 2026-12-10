@@ -25,7 +25,22 @@ from .core.triage import compare_functions_batch as _compare_functions_batch
 # ---------------------------------------------------------------------------
 # MCP server
 # ---------------------------------------------------------------------------
-mcp = FastMCP("Diaphora")
+_AGENT_INSTRUCTIONS = (
+    "Diaphora MCP compares two IDA-analyzed binaries using real Diaphora outputs (compact JSON).\n"
+    "Optimal workflow:\n"
+    "1. check_environment() -> verify idat, DIAPHORA_DIR, Python, and DIAPHORA_OUTPUT_ROOT.\n"
+    "2. batch_export_and_diff(idb1_path=OLD, idb2_path=NEW, cleanup=False) -> exports both IDBs and runs Diaphora diff.\n"
+    "3. triage_patch(results_path, sort_by='ratio'|'delta_instructions') -> paginated, token-budgeted changed functions.\n"
+    "4. inspect_changed_function(results_path, address/name) -> 1-call deep dive (deltas, constants, diff, callgraph).\n"
+    "   Or compare_functions_batch(db1, db2, addresses, match_results_path=results_path) -> up to 25 functions at once.\n"
+    "Hard rules:\n"
+    "- Old binary is always primary (idb1/db1); new binary is secondary (idb2/db2).\n"
+    "- Never pass .i64/.idb to results or export-query tools; use .diaphora for results and .diaphora.sqlite for export DBs.\n"
+    "- Always pass match_results_path for rebased binaries; never assume equal addresses are the same function.\n"
+    "- Keep include_full_code=False by default and follow next_offset/max_chars to preserve context."
+)
+
+mcp = FastMCP("Diaphora", instructions=_AGENT_INSTRUCTIONS)
 
 CORE_TOOLS = frozenset({
     "check_environment",
