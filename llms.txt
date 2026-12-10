@@ -53,6 +53,7 @@ Register the printed JSON in the user's MCP client configuration (e.g. `.mcp.jso
 - Use `.diaphora.sqlite` for `compare_functions_batch`, `compare_functions`, `get_changed_callgraph`, `search_export_db`, `get_function_pseudocode`, `get_export_info`.
 - Always pass `match_results_path` when comparing rebased binaries. Never infer identity from equal addresses alone.
 - Keep `include_full_code=False` unless full function bodies are explicitly needed.
+- A high `ratio` does not prove identical behavior, and an unmatched function does not prove deletion/addition; always verify actual code diffs.
 
 ## 5. Available Tools (14)
 

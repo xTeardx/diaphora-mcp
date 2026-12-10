@@ -2,9 +2,7 @@
 
 ## Analysis quality
 
-Diaphora matching combines names, hashes, CFG features, instruction-level signals, and heuristics. Address rebasing is expected between builds. A high ratio or `best` category does not prove semantic identity; inspect the actual function and callers.
-
-Optional legacy security and behavior tools are triage aids. They can miss changes, over-report benign changes, and cannot establish exploitability without manual validation.
+Diaphora matching combines names, hashes, CFG features, instruction-level signals, and heuristics. Address rebasing is expected between builds. A high ratio or `best` category does not prove semantic identity, and compiler restructuring can change control flow without changing logic; inspect the actual code diff and callers.
 
 ## IDA and Diaphora dependencies
 
@@ -35,4 +33,4 @@ Equal addresses across builds are not sufficient match evidence. Supply a Diapho
 
 Diff readiness checks the installed Diaphora 3.4.1 schema baseline, with export-only fields excluded, plus populated functions, version and program metadata. Other schema versions may require a compatibility update. Basic function inspection accepts a lighter schema and does not establish diff readiness. Schema validation cannot guarantee export completeness or successful analysis of a particular binary.
 
-Optional legacy feature/ranking/root scores use arbitrary weights. Keyword presence is not a changed security property, and unmatched rows are not confirmed additions/deletions. The AI should inspect actual code and validate conclusions.
+Unmatched rows are not confirmed additions or deletions. The AI should inspect actual code diffs and validate conclusions.
