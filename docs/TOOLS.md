@@ -1,17 +1,18 @@
 # Tool reference
 
-The server exposes **13 core tools** by default. Discover exact JSON schemas through MCP `tools/list`.
+The server exposes **14 LLM-first core tools** returning compact JSON. Discover exact JSON schemas through MCP `tools/list`.
 
 | Tool | Purpose |
 | --- | --- |
-| `check_environment` | Verify IDA (`idat`), Diaphora, Python, and `DIAPHORA_OUTPUT_ROOT` readiness |
+| `check_environment` | Preflight check for IDA (`idat`), Diaphora, Python, and `DIAPHORA_OUTPUT_ROOT` |
 | `export_idb_to_diaphora` | Export one IDB; explicit `headless`, `auto`, or `gui` backend |
-| `batch_export_and_diff` | Validated headless export of old/new IDBs, diff, bounded first page |
+| `batch_export_and_diff` | Validated headless export of old/new IDBs, diff, bounded first page (`limit=50`) |
 | `diff_diaphora_dbs` | Compare existing official exports, preserving existing outputs |
 | `get_diff_summary` | Aggregated match/unmatched counts and bounded examples |
 | `get_diff_results` | Filtered and sorted SQL pages of matches and unmatched rows |
-| `triage_patch` | One-call triage of changed functions (`ratio < 1.0`) with deltas and unified code diffs |
-| `export_markdown_report` | Generate a shareable Markdown patch-diff report (inline or safely written to file) |
+| `triage_patch` | Paginated, multi-sort, token-budgeted overview of changed functions (`ratio < 1.0`) with Diaphora provenance and unified diffs |
+| `inspect_changed_function` | One-call deep inspection from `results_path` + `address`/`name` (deltas, constants delta, diff, callgraph delta) |
+| `compare_functions_batch` | Batch-compare up to 25 functions in one call with `max_chars` token budget |
 | `get_export_info` | Export metadata and function/instruction counts |
 | `search_export_db` | Search function names, instruction counts, complexity |
 | `get_function_pseudocode` | Retrieve available pseudocode/assembly and metadata |

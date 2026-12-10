@@ -6,16 +6,16 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Сравнивайте две версии бинарника, разобранные в IDA, прямо из ИИ-ассистента — для **patch diffing, анализа 1-day/CVE и сравнения перебазированных бинарников**. Diaphora MCP экспортирует базы IDA, запускает [Diaphora](https://github.com/joxeankoret/diaphora) и даёт ассистенту быстрый триаж патчей в один вызов, unified diff кода, дельты графа вызовов и отчёты в Markdown.
+Сравнивайте две версии бинарника, разобранные в IDA, прямо из ИИ-ассистента — оптимизировано для **LLM-first патч-диффа, анализа 1-day/CVE и сравнения перебазированных бинарников**. Diaphora MCP экспортирует базы IDA, запускает [Diaphora](https://github.com/joxeankoret/diaphora) и отдаёт компактный JSON с бюджетом токенов: пагинированный триаж, пакетное сравнение функций, unified diff кода и дельты графа вызовов.
 
-По умолчанию доступны **13 базовых инструментов** (`check_environment`, `triage_patch`, `export_markdown_report`, `compare_functions`, `get_changed_callgraph` и др.) — это дополняет инструменты вроде `ida-pro-mcp` (анализ одного бинарника) полноценным межверсионным диффом.
+Доступны **14 LLM-first инструментов** (`check_environment`, `triage_patch`, `inspect_changed_function`, `compare_functions_batch`, `compare_functions`, `get_changed_callgraph` и др.) — это дополняет инструменты вроде `ida-pro-mcp` (анализ одного бинарника) полноценным межверсионным диффом.
 
 [Быстрый старт](#быстрый-старт) · [Пайплайн патч-диффа](#пайплайн-патч-диффа) · [Примеры](#примеры) · [Инструменты](docs/TOOLS.md) · [Решение проблем](#решение-проблем)
 
 ```text
 old.i64 + new.i64 ─▶ headless-экспорт ─▶ SQLite-экспорты + .diaphora-результаты
                                                   │
-                       triage_patch / unified diff / граф вызовов / Markdown-отчёт
+           triage_patch / inspect_changed_function / compare_functions_batch
 ```
 
 ## Требования
@@ -65,15 +65,14 @@ New-Item -ItemType Directory -Force C:\diaphora-outputs | Out-Null
 }
 ```
 
-Клиент сам запускает сервер через stdio — отдельный веб-сервис поднимать не нужно. После изменения кода или переменных окружения перезапустите MCP. При успешном подключении будут видны **13 базовых инструментов** (`check_environment`, `triage_patch`, `export_markdown_report` и др.).
+Клиент сам запускает сервер через stdio — отдельный веб-сервис поднимать не нужно. После изменения кода или переменных окружения перезапустите MCP. При успешном подключении будут видны **14 LLM-first инструментов** (`check_environment`, `triage_patch`, `inspect_changed_function`, `compare_functions_batch` и др.).
 
 ## Пайплайн патч-диффа
 
 1. **`check_environment`** — проверить готовность `idat`, `DIAPHORA_DIR`, Python и `DIAPHORA_OUTPUT_ROOT`.
 2. **`batch_export_and_diff`** — выполнить headless-экспорт `old.i64` + `new.i64` и получить `.diaphora`-результаты.
-3. **`triage_patch`** — в один вызов получить список изменённых функций (`ratio < 1.0`) с дельтами инструкций/сложности и компактным unified diff псевдокода/ассемблера.
-4. **`compare_functions` / `get_changed_callgraph`** — детально разобрать конкретную функцию со встроенным unified diff и маппингом адресов (`match_results_path`).
-5. **`export_markdown_report`** — сформировать готовый Markdown-отчёт по патчу.
+3. **`triage_patch`** — пагинированный триаж с сортировкой (`ratio`, `delta_instructions`, `delta_complexity`), бюджетом `max_chars` и эвристиками самой Diaphora.
+4. **`inspect_changed_function` / `compare_functions_batch`** — глубокий разбор функции в один вызов (дельты констант, кода и графа вызовов) или пакетное сравнение до 25 функций за раз.
 
 ### 3. Попросить ИИ сравнить файлы
 

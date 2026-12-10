@@ -70,4 +70,4 @@ def get_changed_callgraph(
         "callers": _output(callers, "callers"),
         "callees": _output(callees, "callees"),
         "summary": "Edges compared through resolved identity; unresolved neighbors remain unknown",
-    }, indent=2, default=str)
+    }, default=str)

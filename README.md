@@ -6,16 +6,16 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Compare two IDA-analyzed binaries from your AI assistant — built for **patch diffing, 1-day/CVE analysis, and cross-version rebased binary diffing**. Diaphora MCP exports saved IDA databases, runs [Diaphora](https://github.com/joxeankoret/diaphora), and gives your AI assistant one-call triage, unified code diffs, call-graph deltas, and Markdown reports.
+Compare two IDA-analyzed binaries from your AI assistant — built for **LLM-first patch diffing, 1-day/CVE analysis, and cross-version rebased binary diffing**. Diaphora MCP exports saved IDA databases, runs [Diaphora](https://github.com/joxeankoret/diaphora), and delivers compact, token-budgeted JSON with one-call triage, batch function comparison, unified code diffs, and mapped call-graph deltas.
 
-The default interface exposes **13 focused tools** (`check_environment`, `triage_patch`, `export_markdown_report`, `compare_functions`, `get_changed_callgraph`, and more) — complementing single-binary tools like `ida-pro-mcp` with cross-version diffing.
+The interface exposes **14 LLM-first tools** (`check_environment`, `triage_patch`, `inspect_changed_function`, `compare_functions_batch`, `compare_functions`, `get_changed_callgraph`, and more) — complementing single-binary tools like `ida-pro-mcp` with cross-version diffing.
 
 [Quick start](#quick-start) · [Patch-diff workflow](#patch-diff-workflow) · [Examples](#examples) · [Tools](docs/TOOLS.md) · [Troubleshooting](#troubleshooting)
 
 ```text
 old.i64 + new.i64 ─▶ headless export ─▶ SQLite exports + .diaphora results
                                                 │
-                       triage_patch / unified diffs / call graph / Markdown report
+           triage_patch / inspect_changed_function / compare_functions_batch
 ```
 
 ## Requirements
@@ -65,15 +65,14 @@ Paste the generated JSON into your client's MCP configuration (Claude Code, Code
 }
 ```
 
-The client launches the server over stdio; there is no separate web service to start. Restart the MCP server after changing its code or environment. A successful connection exposes the **13 core tools** (`check_environment`, `triage_patch`, `export_markdown_report`, etc.).
+The client launches the server over stdio; there is no separate web service to start. Restart the MCP server after changing its code or environment. A successful connection exposes the **14 LLM-first tools** (`check_environment`, `triage_patch`, `inspect_changed_function`, `compare_functions_batch`, etc.).
 
 ## Patch-diff workflow
 
 1. **`check_environment`** — confirm `idat`, `DIAPHORA_DIR`, Python, and `DIAPHORA_OUTPUT_ROOT` are ready.
 2. **`batch_export_and_diff`** — export `old.i64` + `new.i64` headlessly and produce `.diaphora` results.
-3. **`triage_patch`** — in a single call, inspect changed functions (`ratio < 1.0`) with instruction/complexity deltas and bounded unified pseudocode/assembly diffs.
-4. **`compare_functions` / `get_changed_callgraph`** — drill down into specific functions with built-in unified diffs and rebased address mapping (`match_results_path`).
-5. **`export_markdown_report`** — generate a clean Markdown report of the patch diff.
+3. **`triage_patch`** — paginated, multi-sort (`ratio`, `delta_instructions`, `delta_complexity`), token-budgeted overview of changed functions with Diaphora heuristic provenance and unified diffs.
+4. **`inspect_changed_function` / `compare_functions_batch`** — one-call deep dive (with constant deltas & callgraph deltas) or batch-compare up to 25 functions in a single call.
 
 ### 3. Ask your assistant to compare the files
 

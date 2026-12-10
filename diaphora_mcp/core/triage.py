@@ -1,15 +1,16 @@
 """
-Diaphora MCP — one-call patch triage and Markdown report generation.
+Diaphora MCP — LLM-first patch triage, single-call deep inspection, and batch comparison.
 
-Provides ``triage_patch()`` for fast, batched triage of changed functions with
-bounded unified code diffs, and ``export_markdown_report()`` for generating
-shareable patch-diff reports.
+Designed to minimize agent round-trips and context-window token usage:
+- ``triage_patch``: paginated, multi-sort, token-budgeted overview of changed functions
+- ``inspect_changed_function``: one-call deep dive from ``results_path`` alone
+- ``compare_functions_batch``: batched comparison of up to 25 functions in one call
 """
 
 import difflib
+import json
 import os
 import sqlite3
-from pathlib import Path
 from typing import Any
 
 from ..models import MATCH_TYPES
@@ -18,14 +19,18 @@ from ..utils.format import dumps, err_json
 from ..utils.sqlite import (
     _RESULTS_COLUMN_MAP,
     _UNMATCHED_COLUMN_MAP,
+    _detect_decimal,
+    check_db,
     check_results_db,
+    get_callgraph,
     get_funcs_batch,
     get_table_columns,
     get_underlying_db_paths,
     read_adaptive_table,
     resolve_columns,
+    resolve_func_names,
 )
-from .export import _validate_export_output_path
+from .mapping import FunctionMapping, canonical_address, compare_neighbors, resolve_pair
 
 
 def build_code_diff(old_code: str, new_code: str, max_lines: int = 40) -> dict[str, Any]:
@@ -80,17 +85,123 @@ def _read_program_summary(db_path: str) -> dict[str, str]:
         return {}
 
 
+def _compact_func(row: dict[str, Any], include_full_code: bool) -> dict[str, Any]:
+    return {
+        "name": row.get("name", ""),
+        "address": row.get("address", ""),
+        "prototype": row.get("prototype", ""),
+        "instructions": row.get("instructions") or 0,
+        "cyclomatic_complexity": row.get("cyclomatic_complexity") or 0,
+        "nodes": row.get("nodes") or 0,
+        "edges": row.get("edges") or 0,
+        "bytes_hash": row.get("bytes_hash") or "",
+        "pseudocode": (row.get("pseudocode") or "") if include_full_code else "",
+        "assembly": (row.get("assembly") or "") if include_full_code else "",
+        "code_omitted": not include_full_code,
+    }
+
+
+def _compute_deltas(f1: dict[str, Any] | None, f2: dict[str, Any] | None, row: dict[str, Any] | None = None) -> dict[str, Any]:
+    ins1 = (f1.get("instructions") or 0) if f1 else 0
+    ins2 = (f2.get("instructions") or 0) if f2 else 0
+    cc1 = (f1.get("cyclomatic_complexity") or 0) if f1 else 0
+    cc2 = (f2.get("cyclomatic_complexity") or 0) if f2 else 0
+    nodes1 = (f1.get("nodes") or 0) if f1 else ((row.get("nodes1") or 0) if row else 0)
+    nodes2 = (f2.get("nodes") or 0) if f2 else ((row.get("nodes2") or 0) if row else 0)
+    edges1 = (f1.get("edges") or 0) if f1 else 0
+    edges2 = (f2.get("edges") or 0) if f2 else 0
+    loops1 = (f1.get("loops") or 0) if f1 else 0
+    loops2 = (f2.get("loops") or 0) if f2 else 0
+
+    name1 = (f1.get("name") if f1 else None) or (row.get("name") if row else "") or ""
+    name2 = (f2.get("name") if f2 else None) or (row.get("name2") if row else "") or ""
+    proto1 = (f1.get("prototype") or "") if f1 else ""
+    proto2 = (f2.get("prototype") or "") if f2 else ""
+    bh1 = (f1.get("bytes_hash") or "") if f1 else ""
+    bh2 = (f2.get("bytes_hash") or "") if f2 else ""
+
+    return {
+        "instructions_old": ins1,
+        "instructions_new": ins2,
+        "instructions_delta": ins2 - ins1,
+        "complexity_old": cc1,
+        "complexity_new": cc2,
+        "complexity_delta": cc2 - cc1,
+        "nodes_delta": nodes2 - nodes1,
+        "edges_delta": edges2 - edges1,
+        "loops_delta": loops2 - loops1,
+        "name_changed": bool(name1 and name2 and name1 != name2),
+        "prototype_changed": bool((proto1 or proto2) and proto1 != proto2),
+        "hash_changed": bool((bh1 or bh2) and bh1 != bh2),
+    }
+
+
+def _select_code_diff(
+    f1: dict[str, Any] | None,
+    f2: dict[str, Any] | None,
+    max_diff_lines: int,
+) -> tuple[str, dict[str, Any]]:
+    p1 = (f1.get("pseudocode") or "") if f1 else ""
+    p2 = (f2.get("pseudocode") or "") if f2 else ""
+    a1 = (f1.get("assembly") or "") if f1 else ""
+    a2 = (f2.get("assembly") or "") if f2 else ""
+    if p1 or p2:
+        return "pseudocode", build_code_diff(p1, p2, max_diff_lines)
+    if a1 or a2:
+        return "assembly", build_code_diff(a1, a2, max_diff_lines)
+    return "none", build_code_diff("", "", 0)
+
+
+def _format_callgraph_delta(
+    db1_path: str,
+    db2_path: str,
+    addr1: str,
+    addr2: str,
+    mapping: FunctionMapping | None,
+) -> dict[str, Any]:
+    cg1 = get_callgraph(db1_path, addr1)
+    cg2 = get_callgraph(db2_path, addr2)
+    callers = compare_neighbors(db1_path, db2_path, cg1["callers"], cg2["callers"], mapping)
+    callees = compare_neighbors(db1_path, db2_path, cg1["callees"], cg2["callees"], mapping)
+
+    def _named(addrs: list[str], db_path: str) -> list[dict[str, str]]:
+        if not addrs:
+            return []
+        names = resolve_func_names(db_path, ["0x" + a for a in addrs])
+        return [{"address": a, "name": names.get(a, names.get("0x" + a, "?"))} for a in addrs]
+
+    def _section(delta: dict[str, Any], kind: str) -> dict[str, Any]:
+        return {
+            "total_old": len(cg1[kind]),
+            "total_new": len(cg2[kind]),
+            "added": _named(delta["added"], db2_path),
+            "removed": _named(delta["removed"], db1_path),
+            "unchanged": delta["unchanged"],
+            "unknown_old": _named(delta["unknown_old"], db1_path),
+            "unknown_new": _named(delta["unknown_new"], db2_path),
+        }
+
+    return {
+        "callers": _section(callers, "callers"),
+        "callees": _section(callees, "callees"),
+    }
+
+
 def _collect_triage_data(
     results_path: str,
     *,
     limit: int = 25,
+    offset: int = 0,
+    match_type: str = "all",
+    sort_by: str = "ratio",
     min_delta_instructions: int = 0,
     include_diff: bool = True,
     max_diff_lines: int = 40,
+    max_chars: int = 24000,
     include_unmatched: bool = True,
     name_filter: str = "",
 ) -> dict[str, Any]:
-    """Core implementation shared by ``triage_patch`` and ``export_markdown_report``."""
+    """Core implementation for token-budgeted, paginated ``triage_patch``."""
     conn = get_connection(results_path)
     cur = conn.cursor()
     cur.row_factory = sqlite3.Row
@@ -114,6 +225,11 @@ def _collect_triage_data(
 
     where_clauses = [f'CAST("{ratio_col}" AS REAL) < 1.0']
     params: list[Any] = []
+    if match_type != "all":
+        mtypes = MATCH_TYPES[match_type]
+        where_clauses.append(f'"{type_col}" IN ({",".join("?" for _ in mtypes)})')
+        params.extend(mtypes)
+
     if name_filter:
         name_clauses = []
         if columns.get("name"):
@@ -130,50 +246,48 @@ def _collect_triage_data(
         f"SELECT count(*) FROM results WHERE {where_sql}", tuple(params)
     ).fetchone()[0]
 
-    fetch_limit = max(limit * 4, 200) if min_delta_instructions > 0 else limit
-    rows = read_adaptive_table(
-        results_path,
-        _RESULTS_COLUMN_MAP,
-        "results",
-        extra_where=where_sql,
-        params=tuple(params),
-        limit=fetch_limit,
-        offset=0,
-        order_by=f'CAST("{ratio_col}" AS REAL) ASC, rowid ASC',
-    )
+    sql_paginated = sort_by == "ratio" and min_delta_instructions == 0
+    if sql_paginated:
+        rows = read_adaptive_table(
+            results_path,
+            _RESULTS_COLUMN_MAP,
+            "results",
+            extra_where=where_sql,
+            params=tuple(params),
+            limit=limit,
+            offset=offset,
+            order_by=f'CAST("{ratio_col}" AS REAL) ASC, rowid ASC',
+        )
+    else:
+        candidate_cap = min(max((offset + limit) * 4, 400), 2000)
+        rows = read_adaptive_table(
+            results_path,
+            _RESULTS_COLUMN_MAP,
+            "results",
+            extra_where=where_sql,
+            params=tuple(params),
+            limit=candidate_cap,
+            offset=0,
+            order_by=f'CAST("{ratio_col}" AS REAL) ASC, rowid ASC',
+        )
 
     addrs1 = [r.get("address", "") for r in rows if r.get("address")]
     addrs2 = [r.get("address2", "") for r in rows if r.get("address2")]
     funcs1 = get_funcs_batch(db1_path, addrs1, addresses_are_hex=True) if db1_path else {}
     funcs2 = get_funcs_batch(db2_path, addrs2, addresses_are_hex=True) if db2_path else {}
 
-    items: list[dict[str, Any]] = []
+    candidates: list[tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]] = []
     for row in rows:
         addr1 = row.get("address", "") or ""
         addr2 = row.get("address2", "") or ""
         f1 = funcs1.get(addr1) if addr1 else None
         f2 = funcs2.get(addr2) if addr2 else None
-
-        ins1 = (f1.get("instructions") or 0) if f1 else 0
-        ins2 = (f2.get("instructions") or 0) if f2 else 0
-        ins_delta = ins2 - ins1
-        if min_delta_instructions > 0 and abs(ins_delta) < min_delta_instructions:
+        deltas = _compute_deltas(f1, f2, row)
+        if min_delta_instructions > 0 and abs(deltas["instructions_delta"]) < min_delta_instructions:
             continue
-
-        cc1 = (f1.get("cyclomatic_complexity") or 0) if f1 else 0
-        cc2 = (f2.get("cyclomatic_complexity") or 0) if f2 else 0
-        nodes1 = (f1.get("nodes") or 0) if f1 else (row.get("nodes1") or 0)
-        nodes2 = (f2.get("nodes") or 0) if f2 else (row.get("nodes2") or 0)
-        edges1 = (f1.get("edges") or 0) if f1 else 0
-        edges2 = (f2.get("edges") or 0) if f2 else 0
 
         name1 = (f1.get("name") if f1 else None) or row.get("name") or ""
         name2 = (f2.get("name") if f2 else None) or row.get("name2") or ""
-        proto1 = (f1.get("prototype") or "") if f1 else ""
-        proto2 = (f2.get("prototype") or "") if f2 else ""
-        bh1 = (f1.get("bytes_hash") or "") if f1 else ""
-        bh2 = (f2.get("bytes_hash") or "") if f2 else ""
-
         entry: dict[str, Any] = {
             "type": row.get("type") or "",
             "ratio": row.get("ratio"),
@@ -182,37 +296,41 @@ def _collect_triage_data(
             "address_new": addr2,
             "name_old": name1,
             "name_new": name2,
-            "name_changed": bool(name1 and name2 and name1 != name2),
-            "prototype_changed": bool((proto1 or proto2) and proto1 != proto2),
-            "hash_changed": bool((bh1 or bh2) and bh1 != bh2),
-            "instructions_old": ins1,
-            "instructions_new": ins2,
-            "instructions_delta": ins_delta,
-            "complexity_old": cc1,
-            "complexity_new": cc2,
-            "complexity_delta": cc2 - cc1,
-            "nodes_delta": nodes2 - nodes1,
-            "edges_delta": edges2 - edges1,
+            **deltas,
         }
+        candidates.append((entry, f1, f2))
 
+    if not sql_paginated:
+        if sort_by == "delta_instructions":
+            candidates.sort(
+                key=lambda item: (-abs(item[0]["instructions_delta"]), float(item[0]["ratio"] or 0.0))
+            )
+        elif sort_by == "delta_complexity":
+            candidates.sort(
+                key=lambda item: (-abs(item[0]["complexity_delta"]), float(item[0]["ratio"] or 0.0))
+            )
+        effective_total = len(candidates)
+        page = candidates[offset : offset + limit]
+        next_offset = offset + len(page) if offset + len(page) < effective_total else None
+    else:
+        effective_total = changed_total
+        page = candidates
+        next_offset = offset + len(page) if offset + len(page) < changed_total else None
+
+    items: list[dict[str, Any]] = []
+    used_chars = 1200  # reserve header/unmatched overhead
+    for entry, f1, f2 in page:
         if include_diff and max_diff_lines > 0 and (f1 or f2):
-            p1 = (f1.get("pseudocode") or "") if f1 else ""
-            p2 = (f2.get("pseudocode") or "") if f2 else ""
-            a1 = (f1.get("assembly") or "") if f1 else ""
-            a2 = (f2.get("assembly") or "") if f2 else ""
-            if p1 or p2:
-                entry["code_diff_kind"] = "pseudocode"
-                entry["code_diff"] = build_code_diff(p1, p2, max_diff_lines)
-            elif a1 or a2:
-                entry["code_diff_kind"] = "assembly"
-                entry["code_diff"] = build_code_diff(a1, a2, max_diff_lines)
+            kind, diff_obj = _select_code_diff(f1, f2, max_diff_lines)
+            diff_chars = len(json.dumps(diff_obj, separators=(",", ":")))
+            if used_chars + diff_chars <= max_chars:
+                entry["code_diff_kind"] = kind
+                entry["code_diff"] = diff_obj
+                used_chars += diff_chars
             else:
-                entry["code_diff_kind"] = "none"
-                entry["code_diff"] = build_code_diff("", "", 0)
-
+                entry["diff_omitted_budget"] = True
+        used_chars += len(json.dumps(entry, separators=(",", ":"), default=str))
         items.append(entry)
-        if len(items) >= limit:
-            break
 
     unmatched_summary: dict[str, Any] | None = None
     if include_unmatched:
@@ -254,7 +372,6 @@ def _collect_triage_data(
                 for r in unmatched_rows
                 if r.get("type") == "secondary"
             ][:20],
-            "note": "Unmatched functions are not proven additions or deletions without manual verification.",
         }
 
     return {
@@ -264,27 +381,30 @@ def _collect_triage_data(
             "secondary": {"path": db2_path, **_read_program_summary(db2_path)},
         },
         "counts": counts,
-        "changed_total": changed_total,
+        "changed_total": effective_total,
+        "offset": offset,
+        "next_offset": next_offset,
+        "sort_by": sort_by,
         "returned": len(items),
         "items": items,
         "unmatched": unmatched_summary,
-        "note": (
-            "Sorted by lowest Diaphora ratio first. Deltas reflect observed function "
-            "measurements from exported SQLite databases."
-        ),
     }
 
 
 def triage_patch(
     results_path: str,
     limit: int = 25,
+    offset: int = 0,
+    match_type: str = "all",
+    sort_by: str = "ratio",
     min_delta_instructions: int = 0,
     include_diff: bool = True,
     max_diff_lines: int = 40,
+    max_chars: int = 24000,
     include_unmatched: bool = True,
     name_filter: str = "",
 ) -> str:
-    """Return a single-call triage view of changed functions with deltas and diffs."""
+    """Return a paginated, token-budgeted triage view of changed functions."""
     if not os.path.isfile(results_path):
         return err_json(f"Results file not found: {results_path}")
     if (err := check_results_db(results_path)):
@@ -292,19 +412,30 @@ def triage_patch(
 
     for label, val, lo, hi in (
         ("limit", limit, 1, 500),
+        ("offset", offset, 0, 1_000_000),
         ("max_diff_lines", max_diff_lines, 0, 500),
         ("min_delta_instructions", min_delta_instructions, 0, 1_000_000),
+        ("max_chars", max_chars, 1000, 200_000),
     ):
         if isinstance(val, bool) or not isinstance(val, int) or not (lo <= val <= hi):
             return err_json(f"{label} must be an integer between {lo} and {hi}")
+
+    if match_type not in MATCH_TYPES:
+        return err_json(f"Unsupported match_type {match_type!r}; use one of: {', '.join(MATCH_TYPES)}")
+    if sort_by not in ("ratio", "delta_instructions", "delta_complexity"):
+        return err_json("Unsupported sort_by; use 'ratio', 'delta_instructions', or 'delta_complexity'")
 
     try:
         data = _collect_triage_data(
             results_path,
             limit=limit,
+            offset=offset,
+            match_type=match_type,
+            sort_by=sort_by,
             min_delta_instructions=min_delta_instructions,
             include_diff=include_diff,
             max_diff_lines=max_diff_lines,
+            max_chars=max_chars,
             include_unmatched=include_unmatched,
             name_filter=name_filter,
         )
@@ -313,132 +444,206 @@ def triage_patch(
         return err_json(f"Failed to triage patch: {exc}")
 
 
-def export_markdown_report(
+def inspect_changed_function(
     results_path: str,
-    output_path: str = "",
-    top_n: int = 25,
-    include_diffs: bool = True,
-    max_diff_lines: int = 30,
+    address: str = "",
+    name: str = "",
+    max_diff_lines: int = 80,
+    include_full_code: bool = False,
+    include_callgraph: bool = True,
 ) -> str:
-    """Generate a Markdown patch-diff report (inline or written safely to *output_path*)."""
+    """One-call deep inspection of a function using only *results_path* + *address*/*name*."""
     if not os.path.isfile(results_path):
         return err_json(f"Results file not found: {results_path}")
     if (err := check_results_db(results_path)):
         return err_json(err)
+    if not address and not name:
+        return err_json("Provide either address or name")
+    if isinstance(max_diff_lines, bool) or not isinstance(max_diff_lines, int) or not (0 <= max_diff_lines <= 1000):
+        return err_json("max_diff_lines must be an integer between 0 and 1000")
 
+    db1_path, db2_path = get_underlying_db_paths(results_path)
+    if not db1_path or not db2_path:
+        return err_json("Results config does not specify underlying primary/secondary export databases")
+    for label, path in (("db1", db1_path), ("db2", db2_path)):
+        if (err := check_db(path)):
+            return err_json(f"{label}: {err}")
+
+    try:
+        f1, f2, identity, mapping = resolve_pair(
+            db1_path, db2_path, address=address, name=name, match_results_path=results_path
+        )
+    except ValueError as exc:
+        return err_json(str(exc))
+
+    if not f1:
+        return err_json("Primary function selector is missing or ambiguous")
+    if not f2:
+        return dumps({
+            "status": "unresolved",
+            "identity": identity,
+            "old": _compact_func(f1, include_full_code),
+            "new": None,
+        })
+
+    c1 = {c.strip() for c in (f1.get("constants") or "").split(",") if c.strip()}
+    c2 = {c.strip() for c in (f2.get("constants") or "").split(",") if c.strip()}
+
+    p1, p2 = f1.get("pseudocode") or "", f2.get("pseudocode") or ""
+    a1, a2 = f1.get("assembly") or "", f2.get("assembly") or ""
+    primary_kind = "pseudocode" if (p1 or p2) else ("assembly" if (a1 or a2) else "none")
+
+    payload: dict[str, Any] = {
+        "status": "matched",
+        "identity": identity,
+        "old": _compact_func(f1, include_full_code),
+        "new": _compact_func(f2, include_full_code),
+        "deltas": _compute_deltas(f1, f2),
+        "constants_delta": {
+            "added": sorted(c2 - c1)[:20],
+            "removed": sorted(c1 - c2)[:20],
+        },
+        "diff": {
+            "primary_kind": primary_kind,
+            "pseudocode": build_code_diff(p1, p2, max_diff_lines) if (p1 or p2) else None,
+            "assembly": build_code_diff(a1, a2, max_diff_lines) if (a1 or a2) else None,
+        },
+        "db1": db1_path,
+        "db2": db2_path,
+    }
+    if include_callgraph:
+        payload["callgraph"] = _format_callgraph_delta(
+            db1_path, db2_path, f1["address"], f2["address"], mapping
+        )
+    return dumps(payload)
+
+
+def compare_functions_batch(
+    db1_path: str,
+    db2_path: str,
+    addresses: list[str],
+    match_results_path: str = "",
+    max_diff_lines: int = 50,
+    max_chars: int = 32000,
+    include_full_code: bool = False,
+    include_callgraph: bool = False,
+) -> str:
+    """Compare up to 25 functions in a single batched call."""
+    for label, path in (("db1", db1_path), ("db2", db2_path)):
+        if (err := check_db(path)):
+            return err_json(f"{label}: {err}")
+
+    if not isinstance(addresses, list) or not addresses or len(addresses) > 25:
+        return err_json("addresses must be a non-empty list of at most 25 address strings")
+    if any(not isinstance(a, str) or not a.strip() for a in addresses):
+        return err_json("Each address in addresses must be a non-empty string")
     for label, val, lo, hi in (
-        ("top_n", top_n, 1, 200),
         ("max_diff_lines", max_diff_lines, 0, 500),
+        ("max_chars", max_chars, 1000, 200_000),
     ):
         if isinstance(val, bool) or not isinstance(val, int) or not (lo <= val <= hi):
             return err_json(f"{label} must be an integer between {lo} and {hi}")
 
-    if output_path:
-        path_err = _validate_export_output_path(results_path, output_path)
-        if path_err:
-            return err_json(path_err)
-
-    try:
-        data = _collect_triage_data(
-            results_path,
-            limit=top_n,
-            include_diff=include_diffs,
-            max_diff_lines=max_diff_lines,
-            include_unmatched=True,
-        )
-    except Exception as exc:
-        return err_json(f"Failed to build report: {exc}")
-
-    primary = data["binaries"]["primary"]
-    secondary = data["binaries"]["secondary"]
-    counts = data["counts"]
-    unmatched = data["unmatched"] or {"primary_count": 0, "secondary_count": 0}
-    items = data["items"]
-
-    lines: list[str] = [
-        "# Diaphora Patch Diff Report",
-        "",
-        f"- **Results file:** `{os.path.basename(results_path)}`",
-        f"- **Primary (old):** `{primary.get('path') or 'unknown'}`"
-        + (f" (MD5: `{primary['md5sum']}`)" if primary.get("md5sum") else ""),
-        f"- **Secondary (new):** `{secondary.get('path') or 'unknown'}`"
-        + (f" (MD5: `{secondary['md5sum']}`)" if secondary.get("md5sum") else ""),
-        "",
-        "## Match Summary",
-        "",
-        "| Category | Count |",
-        "| --- | ---: |",
-        f"| Best | {counts.get('best', 0)} |",
-        f"| Partial | {counts.get('partial', 0)} |",
-        f"| Unreliable | {counts.get('unreliable', 0)} |",
-        f"| Multimatch | {counts.get('multimatch', 0)} |",
-        f"| Changed (`ratio < 1.0`) | {data['changed_total']} |",
-        f"| Unmatched (primary) | {unmatched.get('primary_count', 0)} |",
-        f"| Unmatched (secondary) | {unmatched.get('secondary_count', 0)} |",
-        "",
-        f"## Top Changed Functions (showing {len(items)})",
-        "",
-    ]
-
-    if not items:
-        lines.append("_No changed matches (`ratio < 1.0`) found._")
-    else:
-        lines.extend([
-            "| # | Ratio | Type | Diaphora Heuristic | Old Function | New Function | Insns Δ | CC Δ |",
-            "| ---: | ---: | --- | --- | --- | --- | ---: | ---: |",
-        ])
-        for idx, item in enumerate(items, 1):
-            ratio_str = f"{float(item['ratio']):.3f}" if item["ratio"] is not None else "n/a"
-            heuristic = item.get("description") or "—"
-            old_label = f"`{item['name_old']}` (`0x{item['address_old']}`)"
-            new_label = f"`{item['name_new']}` (`0x{item['address_new']}`)"
-            lines.append(
-                f"| {idx} | {ratio_str} | {item['type']} | {heuristic} | {old_label} | {new_label} "
-                f"| {item['instructions_delta']:+d} | {item['complexity_delta']:+d} |"
-            )
-
-        if include_diffs:
-            diff_sections: list[str] = []
-            for item in items:
-                cd = item.get("code_diff") or {}
-                diff_lines = cd.get("lines") or []
-                if not diff_lines:
-                    continue
-                kind = item.get("code_diff_kind", "code")
-                diff_sections.append(
-                    f"### `{item['name_old']}` (`0x{item['address_old']}` → `0x{item['address_new']}`, {kind})"
-                )
-                diff_sections.append("")
-                diff_sections.append("```diff")
-                diff_sections.extend(diff_lines)
-                if cd.get("truncated"):
-                    diff_sections.append("... (truncated)")
-                diff_sections.append("```")
-                diff_sections.append("")
-            if diff_sections:
-                lines.extend(["", "## Function Diffs", ""] + diff_sections)
-
-    markdown = "\n".join(lines).rstrip() + "\n"
-
-    if output_path:
-        target = Path(output_path)
+    mapping: FunctionMapping | None = None
+    if match_results_path:
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with open(target, "x", encoding="utf-8") as f:
-                f.write(markdown)
-        except FileExistsError:
-            return err_json(f"Refusing to overwrite existing output path: {output_path}")
-        except OSError as exc:
-            return err_json(f"Failed to write Markdown report: {exc}")
-        return dumps({
-            "ok": True,
-            "output_path": os.path.abspath(str(target)),
-            "bytes_written": len(markdown.encode("utf-8")),
-            "functions_included": len(items),
-        })
+            mapping = FunctionMapping.from_results(match_results_path)
+        except (OSError, ValueError, sqlite3.Error):
+            return err_json("Cannot load a valid Diaphora identity mapping")
+
+    old_dec = _detect_decimal(get_connection(db1_path))
+    old_batch = get_funcs_batch(db1_path, addresses)
+
+    resolved_targets: dict[str, tuple[str | None, dict[str, Any]]] = {}
+    new_addrs_to_load: list[str] = []
+    for query in addresses:
+        f1 = old_batch.get(query)
+        if not f1:
+            continue
+        if mapping is not None:
+            match = mapping.by_old(f1["address"], decimal_database=old_dec)
+            if match:
+                resolved_targets[query] = (
+                    match.new_address,
+                    {
+                        "method": "diaphora_mapping",
+                        "match_type": match.match_type,
+                        "ratio": match.ratio,
+                        "description": match.description,
+                    },
+                )
+                new_addrs_to_load.append(match.new_address)
+            else:
+                resolved_targets[query] = (None, {"method": "unmatched_or_ambiguous_results"})
+        else:
+            _, f2_resolved, ident, _ = resolve_pair(db1_path, db2_path, address=query)
+            if f2_resolved:
+                new_hex = canonical_address(f2_resolved["address"], decimal_database=_detect_decimal(get_connection(db2_path)))
+                resolved_targets[query] = (new_hex, ident)
+                new_addrs_to_load.append(new_hex)
+            else:
+                resolved_targets[query] = (None, ident)
+
+    new_batch = (
+        get_funcs_batch(db2_path, new_addrs_to_load, addresses_are_hex=True)
+        if new_addrs_to_load
+        else {}
+    )
+
+    items: list[dict[str, Any]] = []
+    matched_count = 0
+    unresolved_count = 0
+    missing_count = 0
+    used_chars = 500
+
+    for query in addresses:
+        f1 = old_batch.get(query)
+        if not f1:
+            missing_count += 1
+            items.append({"query": query, "status": "missing_primary"})
+            continue
+
+        new_hex, ident = resolved_targets[query]
+        f2 = new_batch.get(new_hex) if new_hex else None
+        if not f2:
+            unresolved_count += 1
+            items.append({
+                "query": query,
+                "status": "unresolved",
+                "identity": ident,
+                "old": _compact_func(f1, include_full_code),
+            })
+            continue
+
+        matched_count += 1
+        item: dict[str, Any] = {
+            "query": query,
+            "status": "matched",
+            "identity": ident,
+            "old": _compact_func(f1, include_full_code),
+            "new": _compact_func(f2, include_full_code),
+            "deltas": _compute_deltas(f1, f2),
+        }
+        if max_diff_lines > 0:
+            kind, diff_obj = _select_code_diff(f1, f2, max_diff_lines)
+            diff_chars = len(json.dumps(diff_obj, separators=(",", ":")))
+            if used_chars + diff_chars <= max_chars:
+                item["code_diff_kind"] = kind
+                item["diff"] = diff_obj
+                used_chars += diff_chars
+            else:
+                item["diff_omitted_budget"] = True
+        if include_callgraph:
+            item["callgraph"] = _format_callgraph_delta(
+                db1_path, db2_path, f1["address"], f2["address"], mapping
+            )
+        used_chars += len(json.dumps(item, separators=(",", ":"), default=str))
+        items.append(item)
 
     return dumps({
-        "ok": True,
-        "functions_included": len(items),
-        "markdown": markdown,
+        "requested": len(addresses),
+        "matched": matched_count,
+        "unresolved": unresolved_count,
+        "missing_primary": missing_count,
+        "items": items,
     })

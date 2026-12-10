@@ -914,8 +914,8 @@ async def batch_export_and_diff(
     use_decompiler: bool = False,
     summaries_only: bool | None = None,
     cleanup: bool = False,
-    limit: int = 500,
-    unmatched_limit: int = 100,
+    limit: int = 50,
+    unmatched_limit: int = 25,
     export_mode: str = "headless",
 ) -> str:
     """Run the full Diaphora pipeline: export → export → diff → summary.
@@ -929,8 +929,8 @@ async def batch_export_and_diff(
     When `None` (default), auto-detects based on .i64/.idb file size (>100 MB).
 
     The intermediate .sqlite export databases are kept by default (cleanup=False)
-    because downstream tools — triage_patch, export_markdown_report,
-    compare_functions, search_export_db, etc. — all
+    because downstream tools — triage_patch, inspect_changed_function,
+    compare_functions_batch, compare_functions, search_export_db, etc. — all
     require them to do per-function analysis. Set cleanup=True only if you
     are sure you won't need any per-function drill-down after this call.
     """

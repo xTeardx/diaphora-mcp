@@ -9,7 +9,7 @@ import pytest
 from diaphora_mcp import cli
 from diaphora_mcp.core import doctor
 from diaphora_mcp.core.analysis import compare_functions
-from diaphora_mcp.core.triage import export_markdown_report, triage_patch
+from diaphora_mcp.core.triage import triage_patch
 from diaphora_mcp.utils.connection import close_all
 
 
@@ -187,35 +187,6 @@ def test_triage_patch_returns_changed_functions_with_deltas_and_diffs(tmp_path):
     bad.write_bytes(b"IDA")
     err = json.loads(triage_patch(str(bad)))
     assert "error" in err
-
-
-def test_export_markdown_report_inline_and_safe_file_write(tmp_path, monkeypatch):
-    _, _, results = _make_pair(tmp_path)
-    monkeypatch.setenv("DIAPHORA_OUTPUT_ROOT", str(tmp_path))
-
-    inline = json.loads(export_markdown_report(str(results), top_n=10))
-    assert inline["ok"] is True
-    assert "# Diaphora Patch Diff Report" in inline["markdown"]
-    assert "parse_packet" in inline["markdown"]
-    assert "Partial pseudo-code" in inline["markdown"]
-    assert "```diff" in inline["markdown"]
-
-    out_md = tmp_path / "patch_report.md"
-    written = json.loads(export_markdown_report(str(results), output_path=str(out_md)))
-    assert written["ok"] is True
-    assert out_md.is_file()
-    assert "parse_packet" in out_md.read_text(encoding="utf-8")
-
-    # Refuse overwrite
-    overwrite_err = json.loads(export_markdown_report(str(results), output_path=str(out_md)))
-    assert "error" in overwrite_err
-    assert "overwrite" in overwrite_err["error"].lower()
-
-    # Refuse path outside DIAPHORA_OUTPUT_ROOT
-    outside = tmp_path.parent / "escaped_report.md"
-    outside_err = json.loads(export_markdown_report(str(results), output_path=str(outside)))
-    assert "error" in outside_err
-    assert "output root" in outside_err["error"].lower()
 
 
 def test_compare_functions_includes_unified_diff_and_compact_mode(tmp_path):

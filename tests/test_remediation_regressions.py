@@ -23,7 +23,7 @@ from diaphora_mcp.utils.sqlite import check_db_for_diff, get_callgraph
         ("diaphora_mcp.core.diff", "get_diff_results"),
         ("diaphora_mcp.core.diff", "get_diff_summary"),
         ("diaphora_mcp.core.triage", "triage_patch"),
-        ("diaphora_mcp.core.triage", "export_markdown_report"),
+        ("diaphora_mcp.core.triage", "inspect_changed_function"),
     ],
 )
 def test_results_tools_reject_non_sqlite_input_as_json_error(
@@ -397,5 +397,7 @@ def test_documented_tool_count_matches_registry():
     import diaphora_mcp
 
     registered = diaphora_mcp.mcp._tool_manager._tools
-    assert len(registered) == 13
+    assert len(registered) == 14
     assert "triage_patch" in registered
+    assert "inspect_changed_function" in registered
+    assert "compare_functions_batch" in registered
