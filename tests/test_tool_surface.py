@@ -1,4 +1,4 @@
-"""The MCP surface exposes only the 13 factual Diaphora comparison tools."""
+"""The MCP surface exposes only the 14 LLM-first Diaphora comparison tools."""
 
 import json
 import os
@@ -10,7 +10,7 @@ CORE_TOOLS = {
     "check_environment",
     "export_idb_to_diaphora", "batch_export_and_diff", "diff_diaphora_dbs",
     "get_diff_results", "get_diff_summary", "triage_patch",
-    "export_markdown_report", "get_export_info",
+    "inspect_changed_function", "compare_functions_batch", "get_export_info",
     "search_export_db", "get_function_pseudocode", "compare_functions",
     "get_changed_callgraph",
 }

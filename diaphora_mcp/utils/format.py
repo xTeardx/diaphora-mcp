@@ -6,10 +6,12 @@ import json
 from typing import Any
 
 
-def dumps(data: Any, *, indent: int = 2, default: Any = None) -> str:
-    """Serialize to JSON with project-wide defaults (indent=2, str for non-serializable)."""
+def dumps(data: Any, *, indent: int | None = None, default: Any = None) -> str:
+    """Serialize to compact JSON by default to minimize LLM token usage."""
     if default is None:
         default = str
+    if indent is None:
+        return json.dumps(data, separators=(",", ":"), default=default)
     return json.dumps(data, indent=indent, default=default)
 
 

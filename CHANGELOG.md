@@ -1,5 +1,15 @@
 # Changelog
 
+## v3.0.0 — 2026-12-10
+
+- **Breaking (LLM-First Optimization):**
+  - Switched all MCP JSON responses to compact single-line JSON (`separators=(",", ":")`) by default (~35% token reduction).
+  - Removed human-only `export_markdown_report` tool.
+  - Lowered `batch_export_and_diff` defaults (`limit=50`, `unmatched_limit=25`) to prevent context flooding after export.
+- Added **`inspect_changed_function`** core tool: one-call deep inspection using only `results_path` + `address`/`name` (returns Diaphora match provenance, deltas, constant deltas, unified diff, and mapped caller/callee deltas).
+- Added **`compare_functions_batch`** core tool: compare up to 25 functions in a single batched call with one `FunctionMapping` load and `max_chars` token budget protection.
+- Upgraded **`triage_patch`** with SQL/delta pagination (`offset`, `next_offset`), `match_type` filtering, `sort_by` (`ratio`, `delta_instructions`, `delta_complexity`), and `max_chars=24000` token-budget guard.
+
 ## v2.0.0 — 2026-12-10
 
 - **Breaking:** Removed all 11 fabricated/unverified legacy heuristic tools (`find_function_match`, `explain_similarity`, `detect_behavior_change`, `compare_call_path`, `find_patch_root`, `rank_changes`, `summarize_patch`, `analyze_diff_results`, `detect_security_patches`, `transfer_metadata`, `performance_report`) and the `DIAPHORA_ENABLE_LEGACY_TOOLS` toggle. The server now exposes only the 13 factual, Diaphora-backed core tools.
